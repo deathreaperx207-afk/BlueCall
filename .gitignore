@@ -1,0 +1,7 @@
+/target
+/artifacts
+*.rpm
+Cargo.lock.bak
+__pycache__/
+*.pyc
+.arena-dev/

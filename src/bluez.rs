@@ -1,0 +1,215 @@
+//! org.bluez monitoring: adapter presence, paired HFP-capable devices,
+//! connection state. Event driven via BlueZ's ObjectManager signals.
+
+use crate::events::{BluezEvent, PhoneInfo};
+use crate::telephony::{get_managed_objects, ManagedObjects};
+use crate::zvalue::{mac_from_bluez_path, normalize_mac, uuid_is_hfp};
+use futures_lite::StreamExt;
+use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::sync::RwLock;
+use zbus::zvariant::Value;
+use zbus::{Connection, Message, MessageStream};
+
+#[derive(Debug, Clone, Default)]
+pub struct BluezSnapshot {
+    pub adapter_present: bool,
+    /// Keyed by normalized MAC.
+    pub phones: HashMap<String, PhoneInfo>,
+}
+
+impl BluezSnapshot {
+    /// The phone BlueCall should talk to: the preferred one, else the only
+    /// connected one, else the only known one, else none.
+    pub fn pick_phone(&self, preferred_mac: &str) -> Option<PhoneInfo> {
+        if !preferred_mac.is_empty() {
+            if let Some(p) = self.phones.get(preferred_mac) {
+                return Some(p.clone());
+            }
+        }
+        let connected: Vec<&PhoneInfo> = self.phones.values().filter(|p| p.connected).collect();
+        if connected.len() == 1 {
+            return Some(connected[0].clone());
+        }
+        if connected.len() > 1 {
+            return Some(connected[0].clone());
+        }
+        if self.phones.len() == 1 {
+            return Some(self.phones.values().next().unwrap().clone());
+        }
+        None
+    }
+}
+
+pub type SharedSnapshot = Arc<RwLock<BluezSnapshot>>;
+
+fn parse_device(path: &str, props: &HashMap<String, Value>) -> Option<PhoneInfo> {
+    let mac = mac_from_bluez_path(path)
+        .or_else(|| props.get("Address").and_then(crate::zvalue::as_string).map(|s| normalize_mac(&s)))?;
+    let alias = props
+        .get("Alias")
+        .and_then(crate::zvalue::as_string)
+        .unwrap_or_else(|| mac.clone());
+    let name = props.get("Name").and_then(crate::zvalue::as_string);
+    let connected = props.get("Connected").and_then(crate::zvalue::as_bool).unwrap_or(false);
+    let hfp_capable = props
+        .get("UUIDs")
+        .map(|v| match v {
+            Value::Array(a) => a.iter().flatten().any(|it| {
+                crate::zvalue::as_string(&it).map(|s| uuid_is_hfp(&s)).unwrap_or(false)
+            }),
+            _ => false,
+        })
+        .unwrap_or(false);
+    let display_name = {
+        let a = alias.trim();
+        if a.is_empty() {
+            name.unwrap_or_else(|| mac.clone())
+        } else {
+            a.to_string()
+        }
+    };
+    Some(PhoneInfo {
+        mac,
+        alias,
+        connected,
+        display_name,
+    })
+}
+
+fn parse_adapter_present(objects: &ManagedObjects) -> bool {
+    objects.values().any(|ifaces| {
+        ifaces
+            .keys()
+            .any(|k| k.starts_with("org.bluez.Adapter1"))
+    })
+}
+
+pub async fn snapshot_now(conn: &Connection) -> BluezSnapshot {
+    let mut snap = BluezSnapshot::default();
+    for root in ["/", "/org/bluez"] {
+        match get_managed_objects(conn, crate::BLUEZ_BUS, root).await {
+            Ok(objects) => {
+                snap.adapter_present = parse_adapter_present(&objects);
+                for (path, ifaces) in objects {
+                    if let Some(props) = ifaces.get("org.bluez.Device1") {
+                        if let Some(p) = parse_device(path.as_str(), props) {
+                            snap.phones.insert(p.mac.clone(), p);
+                        }
+                    }
+                }
+                return snap;
+            }
+            Err(_) => continue,
+        }
+    }
+    snap
+}
+
+/// Long-running BlueZ watcher.
+pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<BluezEvent>) {
+    let mut stream = MessageStream::from(conn.clone());
+
+    sync_and_send(&conn, &tx, BluezEvent::Up).await;
+
+    loop {
+        let item = match stream.next().await {
+            Some(i) => i,
+            None => {
+                log_warn!("bluez: message stream ended");
+                return;
+            }
+        };
+        let msg: Message = match item {
+            Ok(m) => m,
+            Err(e) => {
+                log_debug!("bluez: stream error: {e}");
+                return;
+            }
+        };
+
+        let iface = msg.interface().map(|i| i.as_str().to_string());
+        let member = msg.member().map(|m| m.as_str().to_string());
+        let sender = msg.sender().map(|s| s.as_str().to_string());
+
+        match (iface.as_deref(), member.as_deref()) {
+            (Some("org.freedesktop.DBus"), Some("NameOwnerChanged")) => {
+                let Ok((name, _old, new)) = msg.body().deserialize::<(String, String, String)>().await else {
+                    continue;
+                };
+                if name == crate::BLUEZ_BUS {
+                    if new.is_empty() {
+                        log_debug!("bluez: daemon went away");
+                        let _ = tx.send(BluezEvent::Down).await;
+                    } else {
+                        sync_and_send(&conn, &tx, BluezEvent::Up).await;
+                    }
+                }
+            }
+            (Some("org.freedesktop.DBus.ObjectManager"), Some("InterfacesAdded")) => {
+                if sender != Some(crate::BLUEZ_BUS.to_string()) {
+                    continue;
+                }
+                // Adapter appears (BT dongle plugged in / powered on).
+                let Ok((obj, ifaces)) = msg
+                    .body()
+                    .deserialize::<(zbus::zvariant::OwnedObjectPath, HashMap<String, HashMap<String, Value>>)>()
+                    .await
+                else {
+                    continue;
+                };
+                let is_adapter = ifaces.keys().any(|k| k.starts_with("org.bluez.Adapter1"));
+                let is_device = ifaces.keys().any(|k| k.starts_with("org.bluez.Device1"));
+                if is_adapter {
+                    let _ = tx.send(BluezEvent::AdapterAdded).await;
+                } else if is_device {
+                    let _ = tx.send(BluezEvent::DevicesChanged).await;
+                } else {
+                    let _ = obj; // irrelevant interface
+                }
+            }
+            (Some("org.freedesktop.DBus.ObjectManager"), Some("InterfacesRemoved")) => {
+                if sender != Some(crate::BLUEZ_BUS.to_string()) {
+                    continue;
+                }
+                let Ok((_obj, ifaces)) = msg.body().deserialize::<(zbus::zvariant::OwnedObjectPath, Vec<String>)>().await else {
+                    continue;
+                };
+                let adapter_gone = ifaces.iter().any(|k| k.starts_with("org.bluez.Adapter1"));
+                if adapter_gone {
+                    let _ = tx.send(BluezEvent::AdapterRemoved).await;
+                } else {
+                    let _ = tx.send(BluezEvent::DevicesChanged).await;
+                }
+            }
+            (Some("org.freedesktop.DBus.Properties"), Some("PropertiesChanged")) => {
+                if sender != Some(crate::BLUEZ_BUS.to_string()) {
+                    continue;
+                }
+                let Ok((iface, _changed, _inv)) = msg
+                    .body()
+                    .deserialize::<(String, HashMap<String, Value>, Vec<String>)>()
+                    .await
+                else {
+                    continue;
+                };
+                if iface.starts_with("org.bluez.Device1") {
+                    let _ = tx.send(BluezEvent::DevicesChanged).await;
+                } else if iface.starts_with("org.bluez.Adapter1") {
+                    // Powered toggles etc.: cheap resync keeps status honest.
+                    let _ = tx.send(BluezEvent::DevicesChanged).await;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+async fn sync_and_send(conn: &Connection, tx: &tokio::sync::mpsc::Sender<BluezEvent>, ev: BluezEvent) {
+    let _ = tx.send(ev).await;
+}
+
+/// Refresh helper used by the orchestrator on every BlueZ event.
+pub async fn refresh(conn: &Connection) -> BluezSnapshot {
+    snapshot_now(conn).await
+}

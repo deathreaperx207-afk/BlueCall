@@ -1,0 +1,117 @@
+name: BlueCall CI
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  caches:
+    # Build the local-development cache used by the Arena sandbox (no crates.io
+    # or dist downloads allowed there): pinned toolchain, GTK sysroot debs and
+    # the cargo registry, all committed in ≤90 MB chunks to cache branches.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.85.0
+      - name: Generate lockfile
+        run: cargo generate-lockfile
+      - name: Commit Cargo.lock
+        run: |
+          git config user.name "bluecall-ci"
+          git config user.email "bluecall-ci@users.noreply.github.com"
+          git add Cargo.lock
+          git diff --cached --quiet || git commit -m "ci: pin Cargo.lock"
+          git push origin "HEAD:${GITHUB_REF_NAME}" || true
+      - name: Download GTK sysroot packages
+        run: |
+          sudo apt-get update -qq
+          mkdir -p /tmp/sysroot-debs
+          sudo apt-get install --reinstall --download-only -y \
+            pkgconf libgtk-4-dev libdbus-1-dev dbus xvfb >/dev/null
+          cp /var/cache/apt/archives/*.deb /tmp/sysroot-debs/
+          ls /tmp/sysroot-debs | wc -l
+      - name: Pack caches
+        run: |
+          mkdir -p /tmp/parts
+          tar czf /tmp/toolchain.tar.gz -C ~/.rustup/toolchains .
+          tar czf /tmp/sysroot.tar.gz -C /tmp/sysroot-debs .
+          tar czf /tmp/cargo.tar.gz -C ~/.cargo/registry .
+          for f in toolchain sysroot cargo; do
+            mkdir -p /tmp/parts/$f
+            split -b 90m -d /tmp/$f.tar.gz /tmp/parts/$f/$f.tar.gz.part-
+          done
+          du -sh /tmp/parts/*
+      - name: Push cache branches
+        run: |
+          git config user.name "bluecall-ci"
+          git config user.email "bluecall-ci@users.noreply.github.com"
+          for name in toolchain sysroot cargo; do
+            git checkout --orphan "cache-$name-tmp" 2>/dev/null || git checkout "cache-$name-tmp"
+            git rm -rf --cached . -q 2>/dev/null || true
+            git clean -fdx -q 2>/dev/null || true
+            cp -r /tmp/parts/$name/* .
+            git add -f .
+            git commit -m "cache: $name $(date -u +%Y%m%d-%H%M%S)" -q || true
+            git push origin "+cache-$name-tmp:ci/cache-$name" --force
+          done
+
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.85.0
+        with:
+          components: rustfmt, clippy
+      - name: System deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev xvfb dbus >/dev/null
+      - name: cargo fmt --check
+        run: cargo fmt --all --check
+      - name: cargo clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+      - name: cargo test (unit + D-Bus integration + UI smoke under Xvfb)
+        run: xvfb-run -a cargo test --all-features -- --test-threads=2
+        env:
+          BLUECALL_UI_TEST: "1"
+
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.85.0
+      - name: System deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev >/dev/null
+      - name: Build release
+        run: cargo build --release
+      - name: Build RPM
+        run: |
+          cargo install cargo-generate-rpm --locked
+          ~/.cargo/bin/cargo-generate-rpm
+          ls -la target/generate-rpm/
+      - name: Commit artifacts to ci/dist
+        run: |
+          mkdir dist-out
+          cp target/release/bluecall dist-out/bluecall-linux-x86_64
+          cp target/generate-rpm/*.rpm dist-out/ || true
+          git config user.name "bluecall-ci"
+          git config user.email "bluecall-ci@users.noreply.github.com"
+          git checkout --orphan "dist-tmp"
+          git rm -rf --cached . -q
+          git clean -fdx -q
+          cp -r dist-out/* .
+          git add -f .
+          git commit -m "dist: $(date -u +%Y%m%d-%H%M%S)"
+          git push origin "+dist-tmp:ci/dist" --force

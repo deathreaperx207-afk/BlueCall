@@ -1,0 +1,17 @@
+[Unit]
+Description=BlueCall — Bluetooth phone call pill for KDE
+Documentation=https://github.com/deathreaperx207-afk/BlueCall
+# BlueCall attaches to the running graphical session (tray + Wayland layer shell).
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/bluecall
+Restart=on-failure
+RestartSec=5
+# Never as root, never elevated:
+User=%U
+
+[Install]
+WantedBy=graphical-session.target

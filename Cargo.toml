@@ -1,0 +1,63 @@
+[package]
+name = "bluecall"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.75"
+description = "Tiny KDE tray utility: receive and control Android phone calls over Bluetooth HFP, with a floating Dynamic-Island-style pill on Fedora KDE"
+license = "MIT"
+authors = ["BlueCall contributors"]
+repository = "https://github.com/deathreaperx207-afk/BlueCall"
+readme = "README.md"
+categories = ["network", "gui"]
+keywords = ["bluetooth", "hfp", "pipewire", "kde", "tray"]
+
+[lib]
+name = "bluecall_lib"
+path = "src/lib.rs"
+
+[[bin]]
+name = "bluecall"
+path = "src/main.rs"
+
+[[bin]]
+name = "bluecall-sim"
+path = "src/bin/bluecall-sim.rs"
+
+[dependencies]
+zbus = { version = "4.3", default-features = false, features = ["tokio"] }
+tokio = { version = "1.38", features = ["rt-multi-thread", "macros", "time", "sync"] }
+futures-lite = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libloading = "0.8"
+gtk4 = { version = "0.9", optional = true }
+
+[features]
+default = ["gui"]
+gui = ["dep:gtk4"]
+
+[dev-dependencies]
+
+[package.metadata.generate-rpm]
+summary = "Bluetooth phone-call pill for Fedora KDE (HFP hands-free)"
+license = "MIT"
+release = "1"
+requires = { gtk4 = "*", pipewire = "*", wireplumber = "*", bluez = "*", dbus = "*" }
+assets = [
+    { source = "target/release/bluecall", dest = "/usr/bin/bluecall", mode = "755" },
+    { source = "packaging/bluecall.service", dest = "/usr/lib/systemd/user/bluecall.service", mode = "644" },
+    { source = "packaging/bluecall-settings.desktop", dest = "/usr/share/applications/bluecall-settings.desktop", mode = "644" },
+    { source = "assets/icons/scalable/apps/bluecall.svg", dest = "/usr/share/icons/hicolor/scalable/apps/bluecall.svg", mode = "644" },
+    { source = "assets/icons/64x64/apps/bluecall.png", dest = "/usr/share/icons/hicolor/64x64/apps/bluecall.png", mode = "644" },
+    { source = "assets/icons/scalable/status/bluecall-tray.svg", dest = "/usr/share/icons/hicolor/scalable/status/bluecall-tray.svg", mode = "644" },
+    { source = "assets/icons/64x64/status/bluecall-tray.png", dest = "/usr/share/icons/hicolor/64x64/status/bluecall-tray.png", mode = "644" },
+    { source = "README.md", dest = "/usr/share/doc/bluecall/README.md", mode = "644" },
+    { source = "docs/TROUBLESHOOTING.md", dest = "/usr/share/doc/bluecall/TROUBLESHOOTING.md", mode = "644" },
+]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=BlueCall Settings
+GenericName=Bluetooth calls
+Comment=Configure the BlueCall Bluetooth call pill
+Exec=bluecall --settings
+Icon=bluecall
+Terminal=false
+Categories=Network;Phone;Settings;
+Keywords=bluetooth;phone;calls;hfp;
+X-KDE-StartupNotify=true
