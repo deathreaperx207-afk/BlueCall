@@ -51,13 +51,14 @@ jobs:
           test -s bluecall/Cargo.toml
           test -s bluecall/Cargo.lock
           test -s bluecall/src/main.rs
+          chmod +x bluecall/build-artifacts.sh bluecall/install.sh bluecall/uninstall.sh
 
       - name: Install RPM packaging command
         run: cargo install cargo-generate-rpm --locked
 
       - name: Run Rust checks and build packages
         working-directory: bluecall
-        run: ./build-artifacts.sh
+        run: bash ./build-artifacts.sh
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
