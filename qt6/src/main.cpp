@@ -155,17 +155,22 @@ int main(int argc, char *argv[]) {
     QQmlApplicationEngine engine;
     QObject::connect(&engine, &QQmlApplicationEngine::warnings, &app,
                      [](const QList<QQmlError> &warnings) {
-        for (const QQmlError &warning : warnings)
-            qCritical().noquote() << "BlueCall QML:" << warning.toString();
+        for (const QQmlError &warning : warnings) {
+            std::fprintf(stderr, "BlueCall QML: %s\n", qPrintable(warning.toString()));
+            std::fflush(stderr);
+        }
     });
     engine.rootContext()->setContextProperty(QStringLiteral("bluecall"), &controller);
     engine.rootContext()->setContextProperty(QStringLiteral("bluecallBackground"), background);
     QObject::connect(&controller, &AppController::actionRejected, &app,
                      [](const QString &reason) { qWarning().noquote() << "BlueCall:" << reason; });
-    qInfo() << "BlueCall: loading QML module BlueCall.Main";
+    std::fprintf(stderr, "BlueCall startup: calling loadFromModule\n");
+    std::fflush(stderr);
     engine.loadFromModule(QStringLiteral("BlueCall"), QStringLiteral("Main"));
     const auto rootObjectCount = engine.rootObjects().size();
-    qInfo() << "BlueCall: loaded QML root object count:" << rootObjectCount;
+    std::fprintf(stderr, "BlueCall startup: loadFromModule returned, rootObjects=%lld\n",
+                 static_cast<long long>(rootObjectCount));
+    std::fflush(stderr);
     if (rootObjectCount == 0) {
         qCritical() << "BlueCall: QML engine produced no root objects";
         return 1;
