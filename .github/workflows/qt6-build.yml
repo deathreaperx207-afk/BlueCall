@@ -40,9 +40,9 @@ jobs:
           result=$?
           if [ "$result" -ne 0 ]; then
             tail -n 35 build-output.txt
-            tail -n 35 build-output.txt | while IFS= read -r line; do
-              echo "::error::$line"
-            done
+            details=$(grep -Ei 'error|failed|not found|no such file|warning:' build-output.txt | tail -n 12 | tr '\n' ' ' | cut -c1-6000)
+            echo "::error title=Qt build failure::$details"
+            printf '### Build diagnostics\n\n```text\n%s\n```\n' "$details" >> "$GITHUB_STEP_SUMMARY"
           fi
           exit "$result"
       - name: Source-level layout regression checks
