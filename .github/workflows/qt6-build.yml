@@ -194,12 +194,12 @@ jobs:
           test -L /usr/bin/bluecall
           test "$(readlink /usr/bin/bluecall)" = "bluecall-qt"
           rpm -q --qf 'Fedora RPM Qt package version: %{VERSION}-%{RELEASE}\\n' qt6-qtbase
-          /usr/bin/bluecall --version
-          /usr/bin/bluecall --help
           dbus-uuidgen --ensure=/etc/machine-id
           mkdir -p /run/dbus
           dbus-daemon --system --fork --nopidfile
           useradd --create-home bluecall-smoke
+          runuser -u bluecall-smoke -- /usr/bin/bluecall --version
+          runuser -u bluecall-smoke -- /usr/bin/bluecall --help
           runuser -u bluecall-smoke -- dbus-send --system --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.ListNames
           runuser -u bluecall-smoke -- dbus-run-session -- dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.ListNames
           set +e
