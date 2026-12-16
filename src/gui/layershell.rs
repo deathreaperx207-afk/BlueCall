@@ -5,6 +5,7 @@
 //! `libgtk4-layer-shell.so.N` at runtime and degrade gracefully when it is
 //! absent (the C API is small and stable, so a hand-written binding is safe).
 
+use glib::object::ObjectType;
 use gtk4::glib;
 use libloading::{Library, Symbol};
 use std::ffi::CString;
@@ -19,14 +20,19 @@ const EDGE_TOP: i32 = 2;
 // GtkLayerShellKeyboardMode
 const KB_ON_DEMAND: i32 = 2;
 
-type InitFn = unsafe extern "C" fn(win: *mut glib::ffi::GObject);
-type SetLayerFn = unsafe extern "C" fn(win: *mut glib::ffi::GObject, layer: i32);
-type SetAnchorFn = unsafe extern "C" fn(win: *mut glib::ffi::GObject, edge: i32, anchor: i32);
-type SetMarginFn = unsafe extern "C" fn(win: *mut glib::ffi::GObject, edge: i32, margin: i32);
-type SetKbModeFn = unsafe extern "C" fn(win: *mut glib::ffi::GObject, mode: i32);
+type InitFn = unsafe extern "C" fn(win: *mut glib::gobject_ffi::GObject);
+type SetLayerFn = unsafe extern "C" fn(win: *mut glib::gobject_ffi::GObject, layer: i32);
+type SetAnchorFn =
+    unsafe extern "C" fn(win: *mut glib::gobject_ffi::GObject, edge: i32, anchor: i32);
+type SetMarginFn =
+    unsafe extern "C" fn(win: *mut glib::gobject_ffi::GObject, edge: i32, margin: i32);
+type SetKbModeFn = unsafe extern "C" fn(win: *mut glib::gobject_ffi::GObject, mode: i32);
 type SetNamespaceFn =
-    unsafe extern "C" fn(win: *mut glib::ffi::GObject, ns: *const std::os::raw::c_char);
-type SetMonitorFn = unsafe extern "C" fn(win: *mut glib::ffi::GObject, monitor: *mut glib::ffi::GObject);
+    unsafe extern "C" fn(win: *mut glib::gobject_ffi::GObject, ns: *const std::os::raw::c_char);
+type SetMonitorFn = unsafe extern "C" fn(
+    win: *mut glib::gobject_ffi::GObject,
+    monitor: *mut glib::gobject_ffi::GObject,
+);
 
 pub struct LayerShellLib {
     lib_name: String,
@@ -105,7 +111,8 @@ fn try_load() -> Result<LayerShellLib, String> {
                 .get(b"gtk_layer_set_namespace")
                 .map(|s| *s)
                 .map_err(|e| format!("{name}: {e}"))?;
-            let set_monitor: Option<SetMonitorFn> = lib.get(b"gtk_layer_set_monitor").map(|s| *s).ok();
+            let set_monitor: Option<SetMonitorFn> =
+                lib.get(b"gtk_layer_set_monitor").map(|s| *s).ok();
 
             let shim = LayerShellLib {
                 lib_name: (*name).to_string(),
@@ -135,13 +142,13 @@ impl LayerShellLib {
         top_margin: i32,
         top_right: bool,
     ) {
-        let ptr = window.as_ptr() as *mut glib::ffi::GObject;
+        let ptr = window.as_ptr() as *mut glib::gobject_ffi::GObject;
         unsafe {
             (self.init)(ptr);
             (self.set_layer)(ptr, LAYER_TOP);
             if let Some(m) = monitor {
                 if let Some(set_monitor) = self.set_monitor {
-                    (set_monitor)(ptr, m.as_ptr() as *mut glib::ffi::GObject);
+                    (set_monitor)(ptr, m.as_ptr() as *mut glib::gobject_ffi::GObject);
                 }
             }
             (self.set_anchor)(ptr, EDGE_TOP, 1);
@@ -160,7 +167,7 @@ impl LayerShellLib {
 
     /// Update only the top margin (used by the slide-in animation).
     pub fn set_top_margin(&self, window: &gtk4::Window, margin: i32) {
-        let ptr = window.as_ptr() as *mut glib::ffi::GObject;
+        let ptr = window.as_ptr() as *mut glib::gobject_ffi::GObject;
         unsafe { (self.set_margin)(ptr, EDGE_TOP, margin) };
     }
 }

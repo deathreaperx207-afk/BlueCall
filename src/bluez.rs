@@ -8,7 +8,7 @@ use futures_lite::StreamExt;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
-use zbus::zvariant::Value;
+use zbus::zvariant::{OwnedValue, Value};
 use zbus::{Connection, Message, MessageStream};
 
 #[derive(Debug, Clone, Default)]
@@ -43,20 +43,30 @@ impl BluezSnapshot {
 
 pub type SharedSnapshot = Arc<RwLock<BluezSnapshot>>;
 
-fn parse_device(path: &str, props: &HashMap<String, Value>) -> Option<PhoneInfo> {
-    let mac = mac_from_bluez_path(path)
-        .or_else(|| props.get("Address").and_then(crate::zvalue::as_string).map(|s| normalize_mac(&s)))?;
+fn parse_device(path: &str, props: &HashMap<String, OwnedValue>) -> Option<PhoneInfo> {
+    let mac = mac_from_bluez_path(path).or_else(|| {
+        props
+            .get("Address")
+            .and_then(|v| crate::zvalue::as_string(v))
+            .map(|s| normalize_mac(&s))
+    })?;
     let alias = props
         .get("Alias")
-        .and_then(crate::zvalue::as_string)
+        .and_then(|v| crate::zvalue::as_string(v))
         .unwrap_or_else(|| mac.clone());
-    let name = props.get("Name").and_then(crate::zvalue::as_string);
-    let connected = props.get("Connected").and_then(crate::zvalue::as_bool).unwrap_or(false);
-    let hfp_capable = props
+    let name = props.get("Name").and_then(|v| crate::zvalue::as_string(v));
+    let connected = props
+        .get("Connected")
+        .and_then(|v| crate::zvalue::as_bool(v))
+        .unwrap_or(false);
+    // HFP-capability check (UUIDs); reported through the diagnostics only.
+    let _hfp_capable = props
         .get("UUIDs")
-        .map(|v| match v {
-            Value::Array(a) => a.iter().flatten().any(|it| {
-                crate::zvalue::as_string(&it).map(|s| uuid_is_hfp(&s)).unwrap_or(false)
+        .map(|v| match &**v {
+            Value::Array(a) => a.iter().any(|it| {
+                crate::zvalue::as_string(it)
+                    .map(|s| uuid_is_hfp(&s))
+                    .unwrap_or(false)
             }),
             _ => false,
         })
@@ -78,11 +88,9 @@ fn parse_device(path: &str, props: &HashMap<String, Value>) -> Option<PhoneInfo>
 }
 
 fn parse_adapter_present(objects: &ManagedObjects) -> bool {
-    objects.values().any(|ifaces| {
-        ifaces
-            .keys()
-            .any(|k| k.starts_with("org.bluez.Adapter1"))
-    })
+    objects
+        .values()
+        .any(|ifaces| ifaces.keys().any(|k| k.starts_with("org.bluez.Adapter1")))
 }
 
 pub async fn snapshot_now(conn: &Connection) -> BluezSnapshot {
@@ -128,13 +136,14 @@ pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<BluezEv
             }
         };
 
-        let iface = msg.interface().map(|i| i.as_str().to_string());
-        let member = msg.member().map(|m| m.as_str().to_string());
-        let sender = msg.sender().map(|s| s.as_str().to_string());
+        let iface = msg.header().interface().map(|i| i.as_str().to_string());
+        let member = msg.header().member().map(|m| m.as_str().to_string());
+        let sender = msg.header().sender().map(|s| s.as_str().to_string());
 
         match (iface.as_deref(), member.as_deref()) {
             (Some("org.freedesktop.DBus"), Some("NameOwnerChanged")) => {
-                let Ok((name, _old, new)) = msg.body().deserialize::<(String, String, String)>().await else {
+                let Ok((name, _old, new)) = msg.body().deserialize::<(String, String, String)>()
+                else {
                     continue;
                 };
                 if name == crate::BLUEZ_BUS {
@@ -151,11 +160,10 @@ pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<BluezEv
                     continue;
                 }
                 // Adapter appears (BT dongle plugged in / powered on).
-                let Ok((obj, ifaces)) = msg
-                    .body()
-                    .deserialize::<(zbus::zvariant::OwnedObjectPath, HashMap<String, HashMap<String, Value>>)>()
-                    .await
-                else {
+                let Ok((obj, ifaces)) = msg.body().deserialize::<(
+                    zbus::zvariant::OwnedObjectPath,
+                    HashMap<String, HashMap<String, OwnedValue>>,
+                )>() else {
                     continue;
                 };
                 let is_adapter = ifaces.keys().any(|k| k.starts_with("org.bluez.Adapter1"));
@@ -172,7 +180,10 @@ pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<BluezEv
                 if sender != Some(crate::BLUEZ_BUS.to_string()) {
                     continue;
                 }
-                let Ok((_obj, ifaces)) = msg.body().deserialize::<(zbus::zvariant::OwnedObjectPath, Vec<String>)>().await else {
+                let Ok((_obj, ifaces)) = msg
+                    .body()
+                    .deserialize::<(zbus::zvariant::OwnedObjectPath, Vec<String>)>()
+                else {
                     continue;
                 };
                 let adapter_gone = ifaces.iter().any(|k| k.starts_with("org.bluez.Adapter1"));
@@ -186,10 +197,9 @@ pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<BluezEv
                 if sender != Some(crate::BLUEZ_BUS.to_string()) {
                     continue;
                 }
-                let Ok((iface, _changed, _inv)) = msg
-                    .body()
-                    .deserialize::<(String, HashMap<String, Value>, Vec<String>)>()
-                    .await
+                let Ok((iface, _changed, _inv)) =
+                    msg.body()
+                        .deserialize::<(String, HashMap<String, OwnedValue>, Vec<String>)>()
                 else {
                     continue;
                 };
@@ -205,7 +215,11 @@ pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<BluezEv
     }
 }
 
-async fn sync_and_send(conn: &Connection, tx: &tokio::sync::mpsc::Sender<BluezEvent>, ev: BluezEvent) {
+async fn sync_and_send(
+    _conn: &Connection,
+    tx: &tokio::sync::mpsc::Sender<BluezEvent>,
+    ev: BluezEvent,
+) {
     let _ = tx.send(ev).await;
 }
 

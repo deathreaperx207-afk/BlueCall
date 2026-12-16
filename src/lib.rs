@@ -15,6 +15,7 @@
 //! * `gui`         — GTK4 floating pill + settings window (layer-shell on Wayland)
 //! * `sim`         — development-only telephony simulator used by tests
 
+#[macro_use]
 pub mod logger; // first: its macros must be in scope for later modules
 pub mod assets;
 pub mod bluez;

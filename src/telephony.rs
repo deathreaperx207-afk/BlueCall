@@ -13,11 +13,10 @@
 //! bus, no polling.
 
 use crate::events::TelephonyEvent;
-use crate::zvalue::variant_props;
 use futures_lite::StreamExt;
 use std::collections::HashMap;
 use std::sync::Arc;
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, Value};
+use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 use zbus::{Connection, Message, MessageStream};
 
 pub const IF_MANAGER: &str = "org.pipewire.Telephony.Manager";
@@ -40,14 +39,21 @@ pub async fn probe(conn: &Connection) -> TelephonyServiceInfo {
     info.owner = owner.clone();
     info.available = owner.is_some();
     if let Some(o) = owner {
-        if let Ok(objects) = get_managed_objects(conn, crate::TELEPHONY_BUS, crate::TELEPHONY_PATH).await {
+        if let Ok(objects) =
+            get_managed_objects(conn, crate::TELEPHONY_BUS, crate::TELEPHONY_PATH).await
+        {
             for (path, ifaces) in &objects {
                 if let Some(props) = ifaces.get(IF_MANAGER) {
-                    info.hfp_role_enabled = props.get("HasHfp").and_then(crate::zvalue::as_bool);
+                    info.hfp_role_enabled =
+                        props.get("HasHfp").and_then(|v| crate::zvalue::as_bool(v));
                     if let Some(v) = props.get("SupportedCodecs") {
                         info.codecs = string_array_from_value(v);
                     }
-                    log_debug!("telephony manager at {path}: hfp={:?} codecs={:?}", info.hfp_role_enabled, info.codecs);
+                    log_debug!(
+                        "telephony manager at {path}: hfp={:?} codecs={:?}",
+                        info.hfp_role_enabled,
+                        info.codecs
+                    );
                 }
             }
         } else {
@@ -68,10 +74,10 @@ pub async fn get_name_owner(conn: &Connection, name: &str) -> Option<String> {
         )
         .await
         .ok()?;
-    reply.body().deserialize::<String>().await.ok()
+    reply.body().deserialize::<String>().ok()
 }
 
-pub type ManagedObjects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, Value>>>;
+pub type ManagedObjects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
 
 pub async fn get_managed_objects(
     conn: &Connection,
@@ -87,7 +93,7 @@ pub async fn get_managed_objects(
             &(),
         )
         .await?;
-    reply.body().deserialize::<ManagedObjects>().await
+    reply.body().deserialize::<ManagedObjects>()
 }
 
 fn string_array_from_value(v: &Value) -> Vec<String> {
@@ -95,10 +101,8 @@ fn string_array_from_value(v: &Value) -> Vec<String> {
         Value::Array(a) => {
             let mut out = Vec::new();
             for item in a.iter() {
-                if let Ok(item) = item {
-                    if let Some(s) = crate::zvalue::as_string(&item) {
-                        out.push(s);
-                    }
+                if let Some(s) = crate::zvalue::as_string(item) {
+                    out.push(s);
                 }
             }
             out
@@ -108,27 +112,37 @@ fn string_array_from_value(v: &Value) -> Vec<String> {
 }
 
 /// Parse a Call/AG object's property map into flat fields.
-fn parse_call_props(props: &HashMap<String, Value>) -> (Option<String>, Option<String>, Option<String>) {
-    let state = props.get("State").and_then(crate::zvalue::as_string);
-    let line = props.get("LineIdentification").and_then(crate::zvalue::as_string);
-    let name = props.get("Name").and_then(crate::zvalue::as_string);
+fn parse_call_props(
+    props: &HashMap<String, OwnedValue>,
+) -> (Option<String>, Option<String>, Option<String>) {
+    let state = props.get("State").and_then(|v| crate::zvalue::as_string(v));
+    let line = props
+        .get("LineIdentification")
+        .and_then(|v| crate::zvalue::as_string(v));
+    let name = props.get("Name").and_then(|v| crate::zvalue::as_string(v));
     (state, line, name)
 }
 
 /// Identify a phone from an AudioGateway object.
 fn parse_ag_props(
-    props: &HashMap<String, Value>,
+    props: &HashMap<String, OwnedValue>,
 ) -> (Option<String>, Option<String>, Option<String>) {
     // Preferred: a BlueZ device object path; fall back to address / alias.
     let device_path = props
         .get("Device")
-        .and_then(crate::zvalue::as_string)
-        .or_else(|| props.get("SysPath").and_then(crate::zvalue::as_string));
-    let address = props.get("Address").and_then(crate::zvalue::as_string);
+        .and_then(|v| crate::zvalue::as_string(v))
+        .or_else(|| {
+            props
+                .get("SysPath")
+                .and_then(|v| crate::zvalue::as_string(v))
+        });
+    let address = props
+        .get("Address")
+        .and_then(|v| crate::zvalue::as_string(v));
     let alias = props
         .get("Alias")
-        .and_then(crate::zvalue::as_string)
-        .or_else(|| props.get("Name").and_then(crate::zvalue::as_string));
+        .and_then(|v| crate::zvalue::as_string(v))
+        .or_else(|| props.get("Name").and_then(|v| crate::zvalue::as_string(v)));
     (device_path, address, alias)
 }
 
@@ -158,14 +172,15 @@ pub async fn run_watcher(conn: Connection, tx: async_channel_like::Tx) {
             }
         };
 
-        let iface = msg.interface().map(|i| i.as_str().to_string());
-        let member = msg.member().map(|m| m.as_str().to_string());
-        let path = msg.path().map(|p| p.as_str().to_string());
-        let sender = msg.sender().map(|s| s.as_str().to_string());
+        let iface = msg.header().interface().map(|i| i.as_str().to_string());
+        let member = msg.header().member().map(|m| m.as_str().to_string());
+        let path = msg.header().path().map(|p| p.as_str().to_string());
+        let sender = msg.header().sender().map(|s| s.as_str().to_string());
 
         match (iface.as_deref(), member.as_deref()) {
             (Some("org.freedesktop.DBus"), Some("NameOwnerChanged")) => {
-                let Ok((name, _old, new)) = msg.body().deserialize::<(String, String, String)>().await else {
+                let Ok((name, _old, new)) = msg.body().deserialize::<(String, String, String)>()
+                else {
                     continue;
                 };
                 if name == crate::TELEPHONY_BUS {
@@ -177,11 +192,10 @@ pub async fn run_watcher(conn: Connection, tx: async_channel_like::Tx) {
                 if !sender_matches(&owner, &sender) || !path_relevant(path.as_deref()) {
                     continue;
                 }
-                let Ok((obj, ifaces)) = msg
-                    .body()
-                    .deserialize::<(OwnedObjectPath, HashMap<String, HashMap<String, Value>>)>()
-                    .await
-                else {
+                let Ok((obj, ifaces)) = msg.body().deserialize::<(
+                    OwnedObjectPath,
+                    HashMap<String, HashMap<String, OwnedValue>>,
+                )>() else {
                     continue;
                 };
                 handle_interfaces(&conn, &tx, obj.as_str(), &ifaces).await;
@@ -190,20 +204,25 @@ pub async fn run_watcher(conn: Connection, tx: async_channel_like::Tx) {
                 if !sender_matches(&owner, &sender) || !path_relevant(path.as_deref()) {
                     continue;
                 }
-                let Ok((obj, ifaces)) = msg
-                    .body()
-                    .deserialize::<(OwnedObjectPath, Vec<String>)>()
-                    .await
+                let Ok((obj, ifaces)) = msg.body().deserialize::<(OwnedObjectPath, Vec<String>)>()
                 else {
                     continue;
                 };
                 for iface in &ifaces {
                     match iface.as_str() {
                         IF_CALL => {
-                            let _ = tx.send(TelephonyEvent::CallRemoved { path: obj.as_str().to_string() }).await;
+                            let _ = tx
+                                .send(TelephonyEvent::CallRemoved {
+                                    path: obj.as_str().to_string(),
+                                })
+                                .await;
                         }
                         IF_AG => {
-                            let _ = tx.send(TelephonyEvent::AgRemoved { path: obj.as_str().to_string() }).await;
+                            let _ = tx
+                                .send(TelephonyEvent::AgRemoved {
+                                    path: obj.as_str().to_string(),
+                                })
+                                .await;
                         }
                         _ => {}
                     }
@@ -213,10 +232,9 @@ pub async fn run_watcher(conn: Connection, tx: async_channel_like::Tx) {
                 if !sender_matches(&owner, &sender) {
                     continue;
                 }
-                let Ok((iface, changed, _invalidated)) = msg
-                    .body()
-                    .deserialize::<(String, HashMap<String, Value>, Vec<String>)>()
-                    .await
+                let Ok((iface, changed, _invalidated)) =
+                    msg.body()
+                        .deserialize::<(String, HashMap<String, OwnedValue>, Vec<String>)>()
                 else {
                     continue;
                 };
@@ -245,7 +263,10 @@ pub async fn run_watcher(conn: Connection, tx: async_channel_like::Tx) {
     }
 }
 
-fn sender_matches(owner: &Arc<tokio::sync::RwLock<Option<String>>>, sender: &Option<String>) -> bool {
+fn sender_matches(
+    owner: &Arc<tokio::sync::RwLock<Option<String>>>,
+    sender: &Option<String>,
+) -> bool {
     match (owner.try_read(), sender) {
         (Ok(guard), Some(s)) => match guard.as_deref() {
             Some(o) => o == s,
@@ -296,7 +317,7 @@ async fn handle_interfaces(
     _conn: &Connection,
     tx: &async_channel_like::Tx,
     obj: &str,
-    ifaces: &HashMap<String, HashMap<String, Value>>,
+    ifaces: &HashMap<String, HashMap<String, OwnedValue>>,
 ) {
     for (iface, props) in ifaces {
         match iface.as_str() {
@@ -335,15 +356,9 @@ pub async fn call_method_on_call(
 ) -> Result<(), zbus::Error> {
     let path = ObjectPath::try_from(call_path)
         .map_err(|_| zbus::Error::Failure(format!("invalid call path {call_path}")))?;
-    conn.call_method(
-        Some(crate::TELEPHONY_BUS),
-        path,
-        Some(IF_CALL),
-        method,
-        &(),
-    )
-    .await
-    .map(|_| ())
+    conn.call_method(Some(crate::TELEPHONY_BUS), path, Some(IF_CALL), method, &())
+        .await
+        .map(|_| ())
 }
 
 /// Tiny abstraction so tests can inject a different channel.

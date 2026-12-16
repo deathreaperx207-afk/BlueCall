@@ -3,33 +3,52 @@
 //! All dynamic D-Bus payload decoding goes through this module so any zvariant
 //! API drift only has to be fixed in one place.
 
+use serde::Serialize;
 use std::collections::HashMap;
-use zbus::zvariant::Value;
+use zbus::zvariant::{OwnedValue, Type, Value};
 
-/// Turn a `Value` that contains an `a{sv}` into a plain map.
-pub fn variant_props(v: &Value) -> HashMap<String, Value> {
-    match v {
-        Value::Dict(d) => {
-            let mut out = HashMap::new();
-            for kv in d.iter() {
-                let (k, val) = match kv {
-                    Ok(pair) => pair,
-                    Err(_) => continue,
-                };
-                if let Ok(key) = <String as TryFrom<Value>>::try_from(k) {
-                    out.insert(key, val);
-                }
+/// Turn a `Value` that contains an `a{sv}` into a plain owned map.
+pub fn variant_props(v: &Value) -> HashMap<String, OwnedValue> {
+    let mut out = HashMap::new();
+    if let Value::Dict(d) = v {
+        for (k, val) in d.iter() {
+            let Some(key) = str_from(k) else { continue };
+            if let Ok(owned) = OwnedValue::try_from(val) {
+                out.insert(key, owned);
             }
-            out
         }
-        _ => HashMap::new(),
+    }
+    out
+}
+
+/// Copy any plain (fd-free) value into an owned variant. Unlike `Clone` on
+/// `Value` (which does not exist), this round-trips through serialization.
+pub fn owned_variant<T: Serialize + Type>(v: &T) -> OwnedValue {
+    use zbus::zvariant::serialized::Context;
+    let ctxt = Context::new_dbus(zbus::zvariant::Endian::Little, 0);
+    let data = zbus::zvariant::to_bytes(ctxt, &zbus::zvariant::SerializeValue(v))
+        .expect("plain values never fail to serialize");
+    data.deserialize::<OwnedValue>().expect("owned value").0
+}
+
+/// String content of an owned variant (OwnedValue is not `Clone`).
+pub fn owned_as_string(v: &OwnedValue) -> Option<String> {
+    match Value::try_from(v) {
+        Ok(val) => as_string(&val),
+        Err(_) => None,
+    }
+}
+
+fn str_from(v: &Value) -> Option<String> {
+    match v {
+        Value::Str(s) => Some(s.as_str().to_string()),
+        _ => None,
     }
 }
 
 pub fn as_string(v: &Value) -> Option<String> {
     match v {
-        Value::Str(s) => Some(s.to_string()),
-        Value::Bool(b) => Some(b.to_string()),
+        Value::Str(s) => Some(s.as_str().to_string()),
         _ => None,
     }
 }
@@ -63,8 +82,8 @@ pub fn normalize_mac(s: &str) -> String {
 pub fn mac_from_bluez_path(path: &str) -> Option<String> {
     path.rsplit('/')
         .next()
-        .filter(|seg| seg.starts_with("dev_"))
-        .map(|seg| normalize_mac(seg))
+        .and_then(|seg| seg.strip_prefix("dev_"))
+        .map(normalize_mac)
 }
 
 /// True for the BlueZ Hands-Free/Headset service UUIDs a phone (AG) advertises.

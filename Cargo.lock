@@ -163,6 +163,7 @@ dependencies = [
 name = "bluecall"
 version = "1.0.0"
 dependencies = [
+ "async-channel",
  "futures-lite",
  "gtk4",
  "libloading",

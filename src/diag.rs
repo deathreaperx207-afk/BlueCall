@@ -55,7 +55,7 @@ pub async fn run_checks() -> Vec<Check> {
     let mut checks = Vec::new();
 
     // 1. Not root
-    let uid = unsafe { libc_getuid() };
+    let uid = libc_getuid();
     checks.push(Check {
         name: "user",
         ok: uid != 0,
@@ -83,7 +83,9 @@ pub async fn run_checks() -> Vec<Check> {
                 name: "D-Bus session bus",
                 ok: false,
                 detail: format!("unreachable: {e}"),
-                fix: Some("run inside a graphical session (DBUS_SESSION_BUS_ADDRESS must be set)".into()),
+                fix: Some(
+                    "run inside a graphical session (DBUS_SESSION_BUS_ADDRESS must be set)".into(),
+                ),
             });
             None
         }
@@ -114,14 +116,24 @@ pub async fn run_checks() -> Vec<Check> {
     };
 
     let bluez_present = match &sys_conn {
-        Some(sys) => crate::telephony::get_name_owner(sys, crate::BLUEZ_BUS).await.is_some(),
+        Some(sys) => crate::telephony::get_name_owner(sys, crate::BLUEZ_BUS)
+            .await
+            .is_some(),
         None => false,
     };
     checks.push(Check {
         name: "BlueZ (org.bluez)",
         ok: bluez_present,
-        detail: if bluez_present { "running".into() } else { "org.bluez not on the system bus".into() },
-        fix: if bluez_present { None } else { Some("sudo dnf install bluez && sudo systemctl enable --now bluetooth".into()) },
+        detail: if bluez_present {
+            "running".into()
+        } else {
+            "org.bluez not on the system bus".into()
+        },
+        fix: if bluez_present {
+            None
+        } else {
+            Some("sudo dnf install bluez && sudo systemctl enable --now bluetooth".into())
+        },
     });
 
     let bluez_snap = match &sys_conn {
@@ -131,11 +143,19 @@ pub async fn run_checks() -> Vec<Check> {
     checks.push(Check {
         name: "Bluetooth adapter",
         ok: bluez_snap.adapter_present,
-        detail: if bluez_snap.adapter_present { "adapter present".into() } else { "no adapter (bluetooth off or no dongle)".into() },
+        detail: if bluez_snap.adapter_present {
+            "adapter present".into()
+        } else {
+            "no adapter (bluetooth off or no dongle)".into()
+        },
         fix: Some("turn Bluetooth on in KDE System Settings, or plug a USB adapter".into()),
     });
 
-    let hfp_phones: Vec<String> = bluez_snap.phones.values().map(|p| p.display_name.clone()).collect();
+    let hfp_phones: Vec<String> = bluez_snap
+        .phones
+        .values()
+        .map(|p| p.display_name.clone())
+        .collect();
     checks.push(Check {
         name: "Paired Hands-Free phones",
         ok: !hfp_phones.is_empty(),
@@ -152,11 +172,17 @@ pub async fn run_checks() -> Vec<Check> {
     });
 
     // 4. PipeWire / WirePlumber services
-    let pw_up = crate::telephony::get_name_owner(&conn, crate::PW_BUS).await.is_some();
+    let pw_up = crate::telephony::get_name_owner(&conn, crate::PW_BUS)
+        .await
+        .is_some();
     checks.push(Check {
         name: "PipeWire (org.pipewire)",
         ok: pw_up,
-        detail: if pw_up { "running".into() } else { "not on the session bus".into() },
+        detail: if pw_up {
+            "running".into()
+        } else {
+            "not on the session bus".into()
+        },
         fix: Some("systemctl --user enable --now pipewire pipewire-pulse".into()),
     });
 
@@ -172,7 +198,11 @@ pub async fn run_checks() -> Vec<Check> {
     checks.push(Check {
         name: "bluetooth.service (system)",
         ok: bluez_present,
-        detail: if bluez_present { "active (org.bluez on the bus)".into() } else { "not running".into() },
+        detail: if bluez_present {
+            "active (org.bluez on the bus)".into()
+        } else {
+            "not running".into()
+        },
         fix: Some("sudo systemctl enable --now bluetooth".into()),
     });
 
@@ -212,7 +242,11 @@ pub async fn run_checks() -> Vec<Check> {
     checks.push(Check {
         name: "PipeWire D-Bus audio graph",
         ok: pw_up && !snap.nodes.is_empty(),
-        detail: format!("{} devices, {} nodes visible", snap.devices.len(), snap.nodes.len()),
+        detail: format!(
+            "{} devices, {} nodes visible",
+            snap.devices.len(),
+            snap.nodes.len()
+        ),
         fix: Some("ensure PipeWire is running (needed for mic mute)".into()),
     });
 
@@ -223,7 +257,8 @@ pub async fn run_checks() -> Vec<Check> {
             Ok(_) => checks.push(Check {
                 name: "KWin layer-shell overlay",
                 ok: true,
-                detail: "libgtk4-layer-shell loadable — floating pill can attach to the top layer".into(),
+                detail: "libgtk4-layer-shell loadable — floating pill can attach to the top layer"
+                    .into(),
                 fix: None,
             }),
             Err(e) => checks.push(Check {
@@ -261,8 +296,18 @@ mod tests {
     #[test]
     fn report_shows_fixes_and_counts() {
         let checks = vec![
-            Check { name: "one", ok: true, detail: "fine".into(), fix: None },
-            Check { name: "two", ok: false, detail: "broken".into(), fix: Some("do X".into()) },
+            Check {
+                name: "one",
+                ok: true,
+                detail: "fine".into(),
+                fix: None,
+            },
+            Check {
+                name: "two",
+                ok: false,
+                detail: "broken".into(),
+                fix: Some("do X".into()),
+            },
         ];
         let r = report(&checks);
         assert!(r.contains("✓ one: fine"));

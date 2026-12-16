@@ -38,9 +38,16 @@ jobs:
         run: |
           sudo apt-get update -qq
           mkdir -p /tmp/sysroot-debs
-          sudo apt-get install --reinstall --download-only -y \
-            pkgconf libgtk-4-dev libdbus-1-dev dbus xvfb >/dev/null
-          cp /var/cache/apt/archives/*.deb /tmp/sysroot-debs/
+          # Recursively capture *all* transitive deps (dev + runtime) so the
+          # tarball can build GTK apps standalone (e.g. in offline sandboxes).
+          DEBS=$(apt-cache depends --recurse --no-recommends --no-suggests \
+            --no-conflicts --no-breaks --no-replaces --no-enhances \
+            pkgconf libgtk-4-dev libdbus-1-dev dbus dbus-bin dbus-daemon \
+            dbus-session-bus-common dbus-system-bus-common dbus-user-session \
+            xvfb x11-utils fonts-dejavu-core adwaita-icon-theme \
+            | grep '^\w' | sort -u)
+          echo "$DEBS" | wc -l
+          (cd /tmp/sysroot-debs && apt-get download $DEBS >/dev/null)
           ls /tmp/sysroot-debs | wc -l
       - name: Pack caches
         run: |

@@ -7,6 +7,7 @@ use dbusmenu::{MenuEvent, MenuShared};
 use futures_lite::StreamExt;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use zbus::interface;
 use zbus::zvariant::Value;
 use zbus::{Connection, Message, MessageStream};
 
@@ -54,7 +55,12 @@ impl TrayShared {
                 || guard.view.tooltip_body != new_view.tooltip_body;
             guard.view = new_view;
             let revision = guard.view_revision();
-            (guard.view.clone(), revision, attention_changed, icon_changed)
+            (
+                guard.view.clone(),
+                revision,
+                attention_changed,
+                icon_changed,
+            )
         };
 
         // Keep the menu in sync.
@@ -81,7 +87,11 @@ impl TrayShared {
         );
         changed.insert(
             "Status".to_string(),
-            Value::new(if view.attention { "NeedsAttention" } else { "Active" }),
+            Value::new(if view.attention {
+                "NeedsAttention"
+            } else {
+                "Active"
+            }),
         );
         let _ = self
             .conn
@@ -123,7 +133,11 @@ impl TrayShared {
                     crate::SNI_ITEM_PATH,
                     "org.kde.StatusNotifierItem",
                     "NewStatus",
-                    &(if view.attention { "NeedsAttention" } else { "Active" },),
+                    &(if view.attention {
+                        "NeedsAttention"
+                    } else {
+                        "Active"
+                    },),
                 )
                 .await;
         }
@@ -144,24 +158,24 @@ struct SniIface {
     shared: Arc<TrayShared>,
 }
 
-#[dbus_interface(name = "org.kde.StatusNotifierItem")]
+#[interface(name = "org.kde.StatusNotifierItem")]
 impl SniIface {
-    #[dbus_property(name = "Category")]
+    #[zbus(property)]
     async fn category(&self) -> String {
         "ApplicationStatus".into()
     }
 
-    #[dbus_property(name = "Id")]
+    #[zbus(property)]
     async fn id(&self) -> String {
         "bluecall".into()
     }
 
-    #[dbus_property(name = "Title")]
+    #[zbus(property)]
     async fn title(&self) -> String {
         "BlueCall".into()
     }
 
-    #[dbus_property(name = "Status")]
+    #[zbus(property)]
     async fn status(&self) -> String {
         if self.shared.data.lock().expect("tray lock").view.attention {
             "NeedsAttention".into()
@@ -170,71 +184,63 @@ impl SniIface {
         }
     }
 
-    #[dbus_property(name = "WindowId")]
+    #[zbus(property)]
     async fn window_id(&self) -> i32 {
         0
     }
 
-    #[dbus_property(name = "IconThemePath")]
+    #[zbus(property)]
     async fn icon_theme_path(&self) -> String {
         String::new()
     }
 
-    #[dbus_property(name = "Menu")]
+    #[zbus(property)]
     async fn menu(&self) -> zbus::zvariant::ObjectPath<'static> {
-        zbus::zvariant::ObjectPath::try_from(crate::DBUSMENU_PATH)
-            .expect("static path is valid")
+        zbus::zvariant::ObjectPath::try_from(crate::DBUSMENU_PATH).expect("static path is valid")
     }
 
-    #[dbus_property(name = "ItemIsMenu")]
+    #[zbus(property)]
     async fn item_is_menu(&self) -> bool {
         true
     }
 
-    #[dbus_property(name = "IconName")]
+    #[zbus(property)]
     async fn icon_name(&self) -> String {
         TrayShared::icon_name(&self.shared.data.lock().expect("tray lock").view).to_string()
     }
 
-    #[dbus_property(name = "IconPixmap")]
+    #[zbus(property)]
     async fn icon_pixmap(&self) -> Vec<(i32, i32, Vec<u8>)> {
         vec![crate::tray::icons::tray_argb32()]
     }
 
-    #[dbus_property(name = "AttentionIconName")]
+    #[zbus(property)]
     async fn attention_icon_name(&self) -> String {
         String::new()
     }
 
-    #[dbus_property(name = "AttentionIconPixmap")]
+    #[zbus(property)]
     async fn attention_icon_pixmap(&self) -> Vec<(i32, i32, Vec<u8>)> {
         Vec::new()
     }
 
-    #[dbus_property(name = "AttentionMovieName")]
+    #[zbus(property)]
     async fn attention_movie_name(&self) -> String {
         String::new()
     }
 
-    #[dbus_property(name = "OverlayIconName")]
+    #[zbus(property)]
     async fn overlay_icon_name(&self) -> String {
         String::new()
     }
 
-    #[dbus_property(name = "OverlayIconPixmap")]
+    #[zbus(property)]
     async fn overlay_icon_pixmap(&self) -> Vec<(i32, i32, Vec<u8>)> {
         Vec::new()
     }
 
-    #[dbus_property(name = "ToolTip")]
-    async fn tooltip(
-        &self,
-    ) -> (
-        String,
-        (i32, i32, Vec<u8>),
-        String,
-        String,
-    ) {
+    #[zbus(property)]
+    async fn tooltip(&self) -> (String, (i32, i32, Vec<u8>), String, String) {
         let view = &self.shared.data.lock().expect("tray lock").view;
         (
             TrayShared::icon_name(view).to_string(),
@@ -244,22 +250,22 @@ impl SniIface {
         )
     }
 
-    #[dbus_interface(name = "ContextMenu")]
+    #[zbus(name = "ContextMenu")]
     async fn context_menu(&self, _x: i32, _y: i32) {
         // Plasma shows the Menu itself for ItemIsMenu items; nothing to do.
     }
 
-    #[dbus_interface(name = "Activate")]
+    #[zbus(name = "Activate")]
     async fn activate(&self, _x: i32, _y: i32) {
         let _ = self.shared.menu.tx.send(MenuEvent::OpenSettings);
     }
 
-    #[dbus_interface(name = "SecondaryActivate")]
+    #[zbus(name = "SecondaryActivate")]
     async fn secondary_activate(&self, _x: i32, _y: i32) {
         let _ = self.shared.menu.tx.send(MenuEvent::TestNotification);
     }
 
-    #[dbus_interface(name = "Scroll")]
+    #[zbus(name = "Scroll")]
     async fn scroll(&self, _delta: i32, _orientation: String) {}
 }
 
@@ -283,7 +289,10 @@ pub type MenuTx = tokio::sync::mpsc::UnboundedSender<MenuEvent>;
 
 /// Start the tray: serve interfaces, then register with the watcher (retrying
 /// until a host appears, and re-registering when Plasma restarts).
-pub async fn run(conn: Connection, app_tx: tokio::sync::mpsc::UnboundedSender<MenuEvent>) -> Arc<TrayShared> {
+pub async fn run(
+    conn: Connection,
+    app_tx: tokio::sync::mpsc::UnboundedSender<MenuEvent>,
+) -> Arc<TrayShared> {
     let menu_shared = MenuShared::new(app_tx);
     let shared = Arc::new(TrayShared {
         conn: conn.clone(),
@@ -294,7 +303,9 @@ pub async fn run(conn: Connection, app_tx: tokio::sync::mpsc::UnboundedSender<Me
     // Serve SNI + dbusmenu.
     {
         let os = conn.object_server();
-        let iface = SniIface { shared: shared.clone() };
+        let iface = SniIface {
+            shared: shared.clone(),
+        };
         if let Err(e) = os.at(crate::SNI_ITEM_PATH, iface).await {
             log_error!("tray: failed to serve SNI: {e}");
         }
@@ -345,11 +356,13 @@ async fn registration_loop(conn: Connection, shared: Arc<TrayShared>) {
             Ok(m) => m,
             Err(_) => return,
         };
-        let iface = msg.interface().map(|i| i.as_str().to_string());
-        let member = msg.member().map(|m| m.as_str().to_string());
+        let iface = msg.header().interface().map(|i| i.as_str().to_string());
+        let member = msg.header().member().map(|m| m.as_str().to_string());
 
-        if iface.as_deref() == Some("org.freedesktop.DBus") && member.as_deref() == Some("NameOwnerChanged") {
-            if let Ok((name, _old, new)) = msg.body().deserialize::<(String, String, String)>().await {
+        if iface.as_deref() == Some("org.freedesktop.DBus")
+            && member.as_deref() == Some("NameOwnerChanged")
+        {
+            if let Ok((name, _old, new)) = msg.body().deserialize::<(String, String, String)>() {
                 if name == WATCHER {
                     let had = watcher_owner.is_some();
                     watcher_owner = if new.is_empty() { None } else { Some(new) };

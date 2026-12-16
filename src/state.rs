@@ -82,15 +82,17 @@ impl CallerInfo {
     }
 
     /// Small label (the number, when it differs from the display name).
+    /// The number to show as a *secondary* line. `None` when it would be
+    /// redundant (no separate caller name, or name identical to the number).
     pub fn display_number(&self) -> Option<String> {
         let n = self.number.as_deref()?.trim().to_string();
         if n.is_empty() {
             return None;
         }
-        if self.name.as_deref().map(|x| x.trim()) == Some(&n) {
-            return None;
+        match self.name.as_deref().map(str::trim) {
+            Some(name) if name != n => Some(n),
+            _ => None,
         }
-        Some(n)
     }
 
     pub fn with_name(mut self, name: Option<String>) -> Self {
@@ -290,12 +292,17 @@ pub enum UiDirective {
 #[derive(Debug, Clone)]
 pub enum SideEffect {
     /// Show the fallback desktop notification (once per call).
-    NotifyIncoming { call_path: String, caller: CallerInfo },
+    NotifyIncoming {
+        call_path: String,
+        caller: CallerInfo,
+    },
     /// The call left the incoming phase; close its notification.
     CloseIncomingNotification { call_path: String },
 }
 
+#[derive(Clone, PartialEq, Debug, Default)]
 enum Shown {
+    #[default]
     Nothing,
     Incoming(String),
     Call(String),
@@ -329,7 +336,9 @@ impl PillPresenter {
         if let Shown::Incoming(path) = &self.shown {
             let still_incoming = focus
                 .as_ref()
-                .map(|c| c.path == *path && matches!(c.phase, CallPhase::Incoming | CallPhase::Waiting))
+                .map(|c| {
+                    c.path == *path && matches!(c.phase, CallPhase::Incoming | CallPhase::Waiting)
+                })
                 .unwrap_or(false);
             if !still_incoming {
                 effects.push(SideEffect::CloseIncomingNotification {
@@ -345,8 +354,22 @@ impl PillPresenter {
                 } else if matches!(self.shown, Shown::Nothing) {
                     UiDirective::Nothing
                 } else {
-                    self.shown = Shown::Nothing;
-                    UiDirective::Hide
+                    // Hide only when the shown call has left the book. A call
+                    // that is still present but disconnected keeps the pill
+                    // alive — the ended flow (call_ended → ShowEnded → Hide)
+                    // resolves it without a hide/show flicker.
+                    let shown_gone = match &self.shown {
+                        Shown::Incoming(p) | Shown::Call(p) | Shown::Ended(p) => {
+                            book.get(p).is_none()
+                        }
+                        Shown::Nothing => true,
+                    };
+                    if shown_gone {
+                        self.shown = Shown::Nothing;
+                        UiDirective::Hide
+                    } else {
+                        UiDirective::Nothing
+                    }
                 }
             }
             Some(call) => {
@@ -368,7 +391,7 @@ impl PillPresenter {
                     CallPhase::Disconnected => Shown::Nothing,
                 };
 
-                if *self.same_shown(&new_kind, call.path.as_str()) {
+                if self.same_shown(&new_kind, call.path.as_str()) {
                     UiDirective::Nothing
                 } else {
                     self.shown = new_kind;
@@ -406,7 +429,7 @@ impl PillPresenter {
     /// When the last live call is gone, show the brief "call ended" pill.
     /// Returns Some(directive) exactly once per ended call.
     pub fn call_ended(&mut self, call_path: &str, caller: &CallerInfo) -> Option<UiDirective> {
-        if matches!(self.shown, Shown::Ended(p) if p == call_path) {
+        if matches!(&self.shown, Shown::Ended(p) if p == call_path) {
             return None;
         }
         self.shown = Shown::Ended(call_path.to_string());
@@ -446,7 +469,12 @@ mod tests {
 
     fn book_with(path: &str, phase: CallPhase, number: &str, name: Option<&str>) -> CallBook {
         let mut b = CallBook::new();
-        b.upsert(path, Some(phase_str(phase)), Some(number.to_string()), name.map(String::from));
+        b.upsert(
+            path,
+            Some(phase_str(phase)),
+            Some(number.to_string()),
+            name.map(String::from),
+        );
         b
     }
 
@@ -464,7 +492,15 @@ mod tests {
 
     #[test]
     fn parses_all_documented_states() {
-        for s in ["incoming", "waiting", "dialing", "alerting", "active", "held", "disconnected"] {
+        for s in [
+            "incoming",
+            "waiting",
+            "dialing",
+            "alerting",
+            "active",
+            "held",
+            "disconnected",
+        ] {
             assert!(CallPhase::parse(s).is_some(), "state {s} must parse");
         }
         assert_eq!(CallPhase::parse("bogus"), None);
@@ -473,7 +509,9 @@ mod tests {
 
     #[test]
     fn caller_display_fallbacks() {
-        let c = CallerInfo::empty().with_name(Some("Mom".into())).with_number(Some("+15551234567".into()));
+        let c = CallerInfo::empty()
+            .with_name(Some("Mom".into()))
+            .with_number(Some("+15551234567".into()));
         assert_eq!(c.display_name(), "Mom");
         assert_eq!(c.display_number().as_deref(), Some("+15551234567"));
 
@@ -490,11 +528,19 @@ mod tests {
         let mut b = book_with("/c1", CallPhase::Incoming, "+15551112222", Some("Mom"));
         let mut p = PillPresenter::new();
         let (d, fx) = p.compute(&b);
-        assert!(matches!(d, UiDirective::ShowIncoming { waiting: false, .. }));
+        assert!(matches!(
+            d,
+            UiDirective::ShowIncoming { waiting: false, .. }
+        ));
         assert!(matches!(fx.as_slice(), [SideEffect::NotifyIncoming { .. }]));
 
         // Duplicate PropertiesChanged with identical content: no directive, no notify.
-        b.upsert("/c1", Some("incoming"), Some("+15551112222".into()), Some("Mom".into()));
+        b.upsert(
+            "/c1",
+            Some("incoming"),
+            Some("+15551112222".into()),
+            Some("Mom".into()),
+        );
         let (d, fx) = p.compute(&b);
         assert!(matches!(d, UiDirective::Nothing));
         assert!(fx.is_empty());
@@ -539,7 +585,7 @@ mod tests {
 
     #[test]
     fn waiting_call_is_supported() {
-        let mut b = book_with("/c2", CallPhase::Waiting, "+15559998888", None);
+        let b = book_with("/c2", CallPhase::Waiting, "+15559998888", None);
         let mut p = PillPresenter::new();
         let (d, fx) = p.compute(&b);
         assert!(matches!(d, UiDirective::ShowIncoming { waiting: true, .. }));
@@ -548,7 +594,7 @@ mod tests {
 
     #[test]
     fn held_call_shows_held() {
-        let mut b = book_with("/c3", CallPhase::Held, "+15553334444", Some("Work"));
+        let b = book_with("/c3", CallPhase::Held, "+15553334444", Some("Work"));
         let mut p = PillPresenter::new();
         let (d, _) = p.compute(&b);
         assert!(matches!(d, UiDirective::ShowHeld { .. }));
@@ -574,7 +620,10 @@ mod tests {
         let mut p = PillPresenter::new();
         let _ = p.compute(&b);
         b.upsert("/c1", Some("disconnected"), None, None);
-        let ended = p.call_ended("/c1", &CallerInfo::empty().with_number(Some("+1555".into())));
+        let ended = p.call_ended(
+            "/c1",
+            &CallerInfo::empty().with_number(Some("+1555".into())),
+        );
         assert!(ended.is_some());
         b.remove("/c1");
         let (_, fx) = p.compute(&b);

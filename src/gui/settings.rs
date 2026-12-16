@@ -56,16 +56,16 @@ impl SettingsWindow {
 
         // Header
         let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-        let icon = gtk4::Image::from_icon_name(Some("bluecall"));
+        let icon = gtk4::Image::from_icon_name("bluecall");
         icon.set_pixel_size(36);
         let title = Label::builder()
             .css_classes(["settings-title"])
-            .text("BlueCall")
+            .label("BlueCall")
             .build();
         title.set_halign(gtk4::Align::Start);
         let subtitle = Label::builder()
             .css_classes(["status-line"])
-            .text("Bluetooth calls from your Android phone, on your KDE desktop")
+            .label("Bluetooth calls from your Android phone, on your KDE desktop")
             .wrap(true)
             .build();
         subtitle.set_halign(gtk4::Align::Start);
@@ -79,10 +79,16 @@ impl SettingsWindow {
         // Status card
         let status_card = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
         status_card.add_css_class("pill");
-        let status_label = Label::builder().css_classes(["status-line"]).text("Starting…").build();
+        let status_label = Label::builder()
+            .css_classes(["status-line"])
+            .label("Starting…")
+            .build();
         status_label.set_halign(gtk4::Align::Start);
         status_label.set_wrap(true);
-        let phone_label = Label::builder().css_classes(["status-line"]).text("No phone").build();
+        let phone_label = Label::builder()
+            .css_classes(["status-line"])
+            .label("No phone")
+            .build();
         phone_label.set_halign(gtk4::Align::Start);
         status_card.append(&status_label);
         status_card.append(&phone_label);
@@ -113,16 +119,16 @@ impl SettingsWindow {
 
         // Position
         let pos_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-        let pos_label = Label::builder().text("Overlay position").build();
+        let pos_label = Label::builder().label("Overlay position").build();
         pos_label.set_halign(gtk4::Align::Start);
         pos_label.set_hexpand(true);
         let position_combo = ComboBoxText::new();
         position_combo.append_text("Top center");
         position_combo.append_text("Top right");
-        position_combo.set_active(match cfg_now.position {
+        position_combo.set_active(Some(match cfg_now.position {
             PillPosition::TopCenter => 0,
             PillPosition::TopRight => 1,
-        });
+        }));
         pos_row.append(&pos_label);
         pos_row.append(&position_combo);
         rows.append(&pos_row);
@@ -131,7 +137,10 @@ impl SettingsWindow {
         // Diagnostics
         let diag_box = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
         let diag_header = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-        let diag_label = Label::builder().text("Diagnostics").css_classes(["settings-title"]).build();
+        let diag_label = Label::builder()
+            .label("Diagnostics")
+            .css_classes(["settings-title"])
+            .build();
         diag_label.set_halign(gtk4::Align::Start);
         diag_label.set_hexpand(true);
         let refresh_btn = gtk4::Button::builder().label("Run checks").build();
@@ -141,7 +150,9 @@ impl SettingsWindow {
         diag_view.set_editable(false);
         diag_view.set_cursor_visible(false);
         diag_view.add_css_class("diag-text");
-        diag_view.buffer().set_text("Press “Run checks” to analyze this system.");
+        diag_view
+            .buffer()
+            .set_text("Press “Run checks” to analyze this system.");
         let scroll = gtk4::ScrolledWindow::builder()
             .child(&diag_view)
             .min_content_height(170)
@@ -210,22 +221,22 @@ impl SettingsWindow {
         // Store the runner on the button via a closure set from gui::run.
         // We stash a channel-based runner in a cell accessible from run().
         let cell: Arc<Mutex<Option<DiagRunner>>> = Arc::new(Mutex::new(None));
-        DIAG_RUNNER
-            .set(cell.clone())
-            .expect("diag runner set once");
+        let _ = DIAG_RUNNER.set(cell.clone());
         refresh_btn.connect_clicked(move |_| {
             view.buffer().set_text("Running checks…");
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
-            let runner = cell.lock().expect("diag cell").clone();
             let view2 = view.clone();
-            if let Some(run) = runner {
-                run(tx);
-                glib::spawn_future_local(async move {
-                    while let Some(report) = rx.recv().await {
-                        view2.buffer().set_text(&report);
-                    }
-                });
+            {
+                let guard = cell.lock().expect("diag cell");
+                if let Some(run) = guard.as_ref() {
+                    run(tx);
+                }
             }
+            glib::spawn_future_local(async move {
+                while let Some(report) = rx.recv().await {
+                    view2.buffer().set_text(&report);
+                }
+            });
         });
     }
 
@@ -237,7 +248,7 @@ impl SettingsWindow {
 
     pub fn update_status(&self, status: &LinkStatus) {
         self.status_label.set_text(&status.summary());
-        self.phone_label.set_text(match &status.phone {
+        self.phone_label.set_text(&match &status.phone {
             Some(p) => format!("Phone: {}", p.display_name),
             None => "No paired phone found".to_string(),
         });
@@ -274,15 +285,20 @@ impl SettingsWindow {
     }
 }
 
-static DIAG_RUNNER: std::sync::OnceLock<Arc<Mutex<Option<DiagRunner>>>> = std::sync::OnceLock::new();
+static DIAG_RUNNER: std::sync::OnceLock<Arc<Mutex<Option<DiagRunner>>>> =
+    std::sync::OnceLock::new();
 
 fn toggle_row(title: &str, subtitle: &str, initial: bool) -> (Switch, gtk4::Box) {
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
     let col = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
-    let t = Label::builder().text(title).build();
+    let t = Label::builder().label(title).build();
     t.set_halign(gtk4::Align::Start);
     t.set_hexpand(true);
-    let s = Label::builder().text(subtitle).css_classes(["status-line"]).wrap(true).build();
+    let s = Label::builder()
+        .label(subtitle)
+        .css_classes(["status-line"])
+        .wrap(true)
+        .build();
     s.set_halign(gtk4::Align::Start);
     s.set_hexpand(true);
     col.append(&t);

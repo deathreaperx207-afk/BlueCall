@@ -7,7 +7,6 @@ pub mod settings;
 use crate::config::Config;
 use crate::events::{AppEvent, Command};
 use gtk4::glib;
-use gtk4::prelude::*;
 use std::sync::{Arc, Mutex};
 
 /// Tokio runtime handle for async work spawned from the GTK thread.
@@ -23,9 +22,9 @@ fn runtime_handle() -> Option<tokio::runtime::Handle> {
 
 pub fn load_css() {
     let provider = gtk4::CssProvider::new();
-    provider.load_from_string(pill::PILL_CSS);
+    provider.load_from_data(pill::PILL_CSS);
     if let Some(display) = gtk4::gdk::Display::default() {
-        gtk4::StyleContext::add_provider_for_display(
+        gtk4::style_context_add_provider_for_display(
             &display,
             &provider,
             gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
@@ -35,8 +34,11 @@ pub fn load_css() {
 
 #[cfg(all(test, feature = "gui"))]
 mod ui_tests {
+    use super::{pill, settings};
     use crate::config::Config;
     use crate::state::{CallerInfo, UiDirective};
+
+    use gtk4::glib;
     use std::sync::{Arc, Mutex};
 
     /// Smoke test: construct both windows under a real display (Xvfb in CI)
@@ -50,10 +52,17 @@ mod ui_tests {
         gtk4::init().expect("gtk init");
         let config = Arc::new(Mutex::new(Config::default()));
         let (cmd_tx, _cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+        #[allow(clippy::arc_with_non_send_sync)]
         let pill = Arc::new(pill::PillWindow::new(&Config::default(), cmd_tx.clone()));
-        let settings = Arc::new(settings::SettingsWindow::new(config.clone(), cmd_tx.clone()));
+        #[allow(clippy::arc_with_non_send_sync)]
+        let settings = Arc::new(settings::SettingsWindow::new(
+            config.clone(),
+            cmd_tx.clone(),
+        ));
 
-        let caller = CallerInfo::empty().with_name(Some("Test Caller".into())).with_number(Some("+15550000000".into()));
+        let caller = CallerInfo::empty()
+            .with_name(Some("Test Caller".into()))
+            .with_number(Some("+15550000000".into()));
         pill.apply(UiDirective::ShowIncoming {
             call_path: "/c".into(),
             caller: caller.clone(),
@@ -61,18 +70,34 @@ mod ui_tests {
         });
         assert!(pill.is_visible_for_test());
 
-        pill.apply(UiDirective::ShowActive { call_path: "/c".into(), caller: caller.clone() });
+        pill.apply(UiDirective::ShowActive {
+            call_path: "/c".into(),
+            caller: caller.clone(),
+        });
         assert!(pill.is_visible_for_test());
 
-        pill.apply(UiDirective::ShowEnded { call_path: "/c".into(), caller });
+        pill.apply(UiDirective::ShowEnded {
+            call_path: "/c".into(),
+            caller,
+        });
         assert!(pill.is_visible_for_test());
 
         pill.apply(UiDirective::Hide);
-        // The hide is animated; pump the main loop until it completes.
-        for _ in 0..200 {
-            gtk4::main_iteration_do(false);
-            std::thread::sleep(std::time::Duration::from_millis(5));
+        // The hide is animated; run a nested main loop until it completes.
+        let loop_ = glib::MainLoop::new(None, false);
+        {
+            let pill = pill.clone();
+            let loop_ = loop_.clone();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            glib::timeout_add_local(std::time::Duration::from_millis(10), move || {
+                if !pill.is_visible_for_test() || std::time::Instant::now() > deadline {
+                    loop_.quit();
+                    return glib::ControlFlow::Break;
+                }
+                glib::ControlFlow::Continue
+            });
         }
+        loop_.run();
         assert!(!pill.is_visible_for_test());
 
         settings.apply_config(&Config::default());
@@ -84,47 +109,66 @@ mod ui_tests {
 /// Run the GTK UI until Quit. Blocks the calling thread.
 pub fn run(
     config: Arc<Mutex<Config>>,
-    app_rx: glib::Receiver<AppEvent>,
+    app_rx: async_channel::Receiver<AppEvent>,
     cmd_tx: tokio::sync::mpsc::UnboundedSender<Command>,
     show_settings: bool,
 ) {
     load_css();
     gtk4::Window::set_default_icon_name("bluecall");
 
-    let pill = Arc::new(pill::PillWindow::new(&config.lock().expect("cfg lock").clone(), cmd_tx.clone()));
-    let settings = Arc::new(settings::SettingsWindow::new(config.clone(), cmd_tx.clone()));
+    // GTK widgets are main-thread-only; Arc is used for shared ownership
+    // between GLib closures on that single thread.
+    #[allow(clippy::arc_with_non_send_sync)]
+    let pill = Arc::new(pill::PillWindow::new(
+        &config.lock().expect("cfg lock").clone(),
+        cmd_tx.clone(),
+    ));
+    #[allow(clippy::arc_with_non_send_sync)]
+    let settings = Arc::new(settings::SettingsWindow::new(
+        config.clone(),
+        cmd_tx.clone(),
+    ));
     if show_settings {
         settings.show();
     }
 
-    app_rx.attach(None, move |ev| {
-        match ev {
-            AppEvent::Pill(directive) => {
-                pill.apply(directive);
-            }
-            AppEvent::Status(status) => {
-                settings.update_status(&status);
-            }
-            AppEvent::Mute(state) => {
-                pill.set_mute_visual(state);
-            }
-            AppEvent::Config(cfg) => {
-                pill.reposition(&cfg);
-                settings.apply_config(&cfg);
-                if !cfg.pill_enabled {
-                    pill.apply(crate::state::UiDirective::Hide);
+    let loop_ = glib::MainLoop::new(None, false);
+
+    // Core → UI event pump (async channel consumed on the GLib main loop).
+    {
+        let quit_loop = loop_.clone();
+        let pill = pill.clone();
+        let settings = settings.clone();
+        glib::spawn_future_local(async move {
+            while let Ok(ev) = app_rx.recv().await {
+                match ev {
+                    AppEvent::Pill(directive) => {
+                        pill.apply(directive);
+                    }
+                    AppEvent::Status(status) => {
+                        settings.update_status(&status);
+                    }
+                    AppEvent::Mute(state) => {
+                        pill.set_mute_visual(state);
+                    }
+                    AppEvent::Config(cfg) => {
+                        pill.reposition(&cfg);
+                        settings.apply_config(&cfg);
+                        if !cfg.pill_enabled {
+                            pill.apply(crate::state::UiDirective::Hide);
+                        }
+                    }
+                    AppEvent::OpenSettings => {
+                        settings.show();
+                    }
+                    AppEvent::Quit => {
+                        quit_loop.quit();
+                        break;
+                    }
                 }
             }
-            AppEvent::OpenSettings => {
-                settings.show();
-            }
-            AppEvent::Quit => {
-                gtk4::main_quit();
-                return glib::ControlFlow::Break;
-            }
-        }
-        glib::ControlFlow::Continue
-    });
+        });
+    }
 
     // The settings window itself may request diagnostics; give it a helper.
     settings.set_diag_runner(Box::new(|tx| {
@@ -139,5 +183,5 @@ pub fn run(
         }
     }));
 
-    gtk4::main();
+    loop_.run();
 }

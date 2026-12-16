@@ -32,7 +32,10 @@ pub async fn notify_incoming(
     let hints: HashMap<String, Value> = HashMap::from([
         ("urgency".to_string(), Value::U8(1)), // normal
         ("category".to_string(), Value::Str("phone.call".into())),
-        ("desktop-entry".to_string(), Value::Str("bluecall-settings".into())),
+        (
+            "desktop-entry".to_string(),
+            Value::Str("bluecall-settings".into()),
+        ),
         ("resident".to_string(), Value::Bool(true)),
     ]);
 
@@ -45,14 +48,14 @@ pub async fn notify_incoming(
             Some(IFACE),
             "Notify",
             &(
-                crate::APP_NAME,      // app_name
-                replaces_id,          // replaces_id
-                "bluecall",           // app_icon
-                payload.caller_name,  // summary
-                body_text,            // body
-                actions,              // actions
-                hints,                // hints
-                0i32,                 // expire_timeout: 0 = never expire (we close it ourselves)
+                crate::APP_NAME,             // app_name
+                replaces_id,                 // replaces_id
+                "bluecall",                  // app_icon
+                payload.caller_name.clone(), // summary
+                body_text,                   // body
+                actions,                     // actions
+                hints,                       // hints
+                0i32, // expire_timeout: 0 = never expire (we close it ourselves)
             ),
         )
         .await
@@ -60,7 +63,6 @@ pub async fn notify_incoming(
     reply
         .body()
         .deserialize::<u32>()
-        .await
         .map_err(|e| format!("bad Notify reply: {e}"))
 }
 
@@ -70,7 +72,13 @@ fn payload_summary(p: &IncomingNotificationPayload) -> String {
 
 pub async fn close(conn: &Connection, id: u32) {
     let _ = conn
-        .call_method(Some(SERVICE), PATH, Some(IFACE), "CloseNotification", &(id,))
+        .call_method(
+            Some(SERVICE),
+            PATH,
+            Some(IFACE),
+            "CloseNotification",
+            &(id,),
+        )
         .await;
 }
 
@@ -89,13 +97,13 @@ pub async fn notify_simple(conn: &Connection, summary: &str, body: &str) -> Resu
                 summary,
                 body,
                 Vec::<String>::new(),
-                HashMap::<String, Value>::new(),
+                HashMap::<String, Value<'static>>::new(),
                 4000i32,
             ),
         )
         .await
         .map_err(|e| format!("Notify failed: {e}"))?;
-    reply.body().deserialize::<u32>().await.map_err(|e| e.to_string())
+    reply.body().deserialize::<u32>().map_err(|e| e.to_string())
 }
 
 /// Listen for ActionInvoked / NotificationClosed forever.
@@ -113,21 +121,30 @@ pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<NotifyE
                 return;
             }
         };
-        let iface = msg.interface().map(|i| i.as_str().to_string());
-        let member = msg.member().map(|m| m.as_str().to_string());
-        let sender = msg.sender().map(|s| s.as_str().to_string());
+        let iface = msg.header().interface().map(|i| i.as_str().to_string());
+        let member = msg.header().member().map(|m| m.as_str().to_string());
+        let sender = msg.header().sender().map(|s| s.as_str().to_string());
         if sender != Some(SERVICE.to_string()) {
             continue;
         }
         match (iface.as_deref(), member.as_deref()) {
             (Some(IFACE), Some("ActionInvoked")) => {
-                if let Ok((id, action)) = msg.body().deserialize::<(u32, String)>().await {
-                    let _ = tx.send(NotifyEvent::ActionInvoked { notification_id: id, action }).await;
+                if let Ok((id, action)) = msg.body().deserialize::<(u32, String)>() {
+                    let _ = tx
+                        .send(NotifyEvent::ActionInvoked {
+                            notification_id: id,
+                            action,
+                        })
+                        .await;
                 }
             }
             (Some(IFACE), Some("NotificationClosed")) => {
-                if let Ok((id, _reason)) = msg.body().deserialize::<(u32, u32)>().await {
-                    let _ = tx.send(NotifyEvent::Closed { notification_id: id }).await;
+                if let Ok((id, _reason)) = msg.body().deserialize::<(u32, u32)>() {
+                    let _ = tx
+                        .send(NotifyEvent::Closed {
+                            notification_id: id,
+                        })
+                        .await;
                 }
             }
             _ => {}

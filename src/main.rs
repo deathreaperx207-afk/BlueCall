@@ -11,7 +11,7 @@
 
 use bluecall_lib::config::Config;
 use bluecall_lib::events::{AppEvent, Command};
-use bluecall_lib::{log_debug, log_info, log_warn};
+use bluecall_lib::{log_info, log_warn};
 use std::sync::{Arc, Mutex};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -114,13 +114,12 @@ fn main() {
         .expect("tokio runtime");
     bluecall_lib::gui_set_runtime_handle_if_gui(rt.handle().clone());
 
-    // GLib channel for core → UI events.
-    let (app_tx, app_rx) = glib::MainContext::channel::<AppEvent>();
-    let app_tx = Arc::new(app_tx);
+    // async_channel bridge for core → UI events (works with or without GTK).
+    let (app_tx, app_rx) = async_channel::unbounded::<AppEvent>();
     let sink: bluecall_lib::orchestrator::Sink = {
         let tx = app_tx.clone();
         Arc::new(move |ev| {
-            let _ = tx.send(ev);
+            let _ = tx.try_send(ev);
         })
     };
 
@@ -138,6 +137,7 @@ fn main() {
         }
     }
     let _ = show_settings;
+    let _ = app_rx; // no GUI consumer: close quietly
     let _ = cmd_tx;
 
     // Headless mode: park forever (core keeps running in the background).

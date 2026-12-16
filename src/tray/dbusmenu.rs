@@ -4,9 +4,12 @@
 //! wrapper over it. Signatures follow the canonical DBusMenu spec exactly:
 //! `GetLayout(iias) → (u(ia{sv}av))` — verified against KDE's libdbusmenuqt.
 
+use crate::zvalue::owned_variant;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use zbus::zvariant::{OwnedValue, Value};
+use zbus::interface;
+use zbus::zvariant;
+use zbus::zvariant::OwnedValue;
 use zbus::{Connection, ObjectServer};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,7 +91,12 @@ pub fn build_menu(data: &MenuData) -> Vec<MenuEntry> {
 pub fn entry_props(entry: &MenuEntry) -> HashMap<String, OwnedValue> {
     let mut props: HashMap<String, OwnedValue> = HashMap::new();
     match entry {
-        MenuEntry::Item { label, enabled, toggle, .. } => {
+        MenuEntry::Item {
+            label,
+            enabled,
+            toggle,
+            ..
+        } => {
             props.insert("label".into(), owned(label.to_string()));
             props.insert("enabled".into(), owned(*enabled));
             props.insert("visible".into(), owned(true));
@@ -127,20 +135,12 @@ pub fn entry_id(entry: &MenuEntry) -> i32 {
 }
 
 fn node_variant(id: i32, e: &MenuEntry) -> OwnedValue {
-    let node = (
-        id,
-        entry_props(e),
-        Vec::<OwnedValue>::new(),
-    );
+    let node = (id, entry_props(e), Vec::<OwnedValue>::new());
     owned_variant(&node)
 }
 
-fn owned_variant<T: serde::ser::Serialize + zvariant::DynamicType>(v: &T) -> OwnedValue {
-    zvariant::to_owned_value(v).expect("plain values never carry fds")
-}
-
-fn owned(v: impl serde::ser::Serialize + zvariant::DynamicType) -> OwnedValue {
-    owned_variant(&v)
+fn owned(v: impl serde::ser::Serialize + zvariant::Type) -> OwnedValue {
+    crate::zvalue::owned_variant(&v)
 }
 
 /// Events produced by menu interactions.
@@ -179,29 +179,29 @@ pub struct DbusMenuIface {
     shared: MenuShared,
 }
 
-#[dbus_interface(name = "com.canonical.dbusmenu")]
+#[interface(name = "com.canonical.dbusmenu")]
 impl DbusMenuIface {
-    #[dbus_property(name = "Version")]
+    #[zbus(property)]
     async fn version(&self) -> u32 {
         3
     }
 
-    #[dbus_property(name = "Status")]
+    #[zbus(property)]
     async fn status(&self) -> String {
         "normal".to_string()
     }
 
-    #[dbus_property(name = "TextDirection")]
+    #[zbus(property)]
     async fn text_direction(&self) -> String {
         "ltr".to_string()
     }
 
-    #[dbus_property(name = "IconThemePath")]
+    #[zbus(property)]
     async fn icon_theme_path(&self) -> Vec<String> {
         Vec::new()
     }
 
-    #[dbus_interface(name = "GetLayout")]
+    #[zbus(name = "GetLayout")]
     async fn get_layout(
         &self,
         _parent_id: i32,
@@ -212,7 +212,7 @@ impl DbusMenuIface {
         (guard.revision, build_layout(&guard))
     }
 
-    #[dbus_interface(name = "GetGroupProperties")]
+    #[zbus(name = "GetGroupProperties")]
     async fn get_group_properties(
         &self,
         ids: Vec<i32>,
@@ -238,14 +238,14 @@ impl DbusMenuIface {
         out
     }
 
-    #[dbus_interface(name = "GetProperty")]
-    async fn get_property(&self, id: i32, name: String) -> Value<'static> {
+    #[zbus(name = "GetProperty")]
+    async fn get_property(&self, id: i32, name: String) -> OwnedValue {
         let guard = self.shared.data.lock().expect("menu lock");
         if id == 0 {
             if name == "children-display" {
-                return Value::from(owned("submenu".to_string()));
+                return owned("submenu".to_string());
             }
-            return Value::Bool(false);
+            return owned_variant(&false);
         }
         let entries = build_menu(&guard);
         for e in &entries {
@@ -255,21 +255,15 @@ impl DbusMenuIface {
             };
             if eid == id {
                 if let Some(v) = entry_props(e).get(&name) {
-                    return Value::from(v.clone());
+                    return owned_variant(v);
                 }
             }
         }
-        Value::Bool(false)
+        owned_variant(&false)
     }
 
-    #[dbus_interface(name = "Event")]
-    async fn event(
-        &self,
-        id: i32,
-        event_id: String,
-        _data: OwnedValue,
-        _timestamp: u32,
-    ) {
+    #[zbus(name = "Event")]
+    async fn event(&self, id: i32, event_id: String, _data: OwnedValue, _timestamp: u32) {
         if event_id != "clicked" {
             return;
         }
@@ -287,11 +281,8 @@ impl DbusMenuIface {
         let _ = self.shared.tx.send(ev);
     }
 
-    #[dbus_interface(name = "EventGroup")]
-    async fn event_group(
-        &self,
-        events: Vec<(i32, String, OwnedValue, u32)>,
-    ) -> Vec<i32> {
+    #[zbus(name = "EventGroup")]
+    async fn event_group(&self, events: Vec<(i32, String, OwnedValue, u32)>) -> Vec<i32> {
         let mut errors = Vec::new();
         for (id, event_id, data, ts) in events {
             if id == ID_SETTINGS || id == ID_TEST || id == ID_AUTOSTART || id == ID_QUIT {
@@ -303,12 +294,12 @@ impl DbusMenuIface {
         errors
     }
 
-    #[dbus_interface(name = "AboutToShow")]
+    #[zbus(name = "AboutToShow")]
     async fn about_to_show(&self, _id: i32) -> bool {
         false
     }
 
-    #[dbus_interface(name = "AboutToShowGroup")]
+    #[zbus(name = "AboutToShowGroup")]
     async fn about_to_show_group(&self, ids: Vec<i32>) -> (Vec<i32>, Vec<i32>) {
         // (updatesNeeded, idErrors)
         (Vec::new(), ids.into_iter().filter(|&i| i != 0).collect())
@@ -333,7 +324,11 @@ pub async fn serve(shared: &MenuShared, object_server: &ObjectServer) -> zbus::f
     let iface = DbusMenuIface {
         shared: shared.clone(),
     };
-    object_server.at(crate::DBUSMENU_PATH, iface).await
+    object_server
+        .at(crate::DBUSMENU_PATH, iface)
+        .await
+        .map_err(|e| zbus::fdo::Error::Failed(format!("menu serve failed: {e}")))
+        .map(|_| ())
 }
 
 #[cfg(test)]
@@ -353,11 +348,24 @@ mod tests {
     fn menu_structure_matches_spec() {
         let entries = build_menu(&sample());
         assert_eq!(entries.len(), 8);
-        assert_eq!(entries[0], MenuEntry::Item { id: ID_STATUS, label: "Ready to receive calls".into(), enabled: false, toggle: None });
+        assert_eq!(
+            entries[0],
+            MenuEntry::Item {
+                id: ID_STATUS,
+                label: "Ready to receive calls".into(),
+                enabled: false,
+                toggle: None
+            }
+        );
         assert_eq!(entries[2], MenuEntry::Separator { id: ID_SEP1 });
         assert_eq!(
             entries[5],
-            MenuEntry::Item { id: ID_AUTOSTART, label: "Start automatically at login".into(), enabled: true, toggle: Some(true) }
+            MenuEntry::Item {
+                id: ID_AUTOSTART,
+                label: "Start automatically at login".into(),
+                enabled: true,
+                toggle: Some(true)
+            }
         );
     }
 
@@ -369,7 +377,12 @@ mod tests {
 
     #[test]
     fn entry_props_types() {
-        let props = entry_props(&MenuEntry::Item { id: 9, label: "A_b".into(), enabled: true, toggle: Some(false) });
+        let props = entry_props(&MenuEntry::Item {
+            id: 9,
+            label: "A_b".into(),
+            enabled: true,
+            toggle: Some(false),
+        });
         // label/toggle-type/toggle-state/enabled/visible present
         assert!(props.contains_key("label"));
         assert!(props.contains_key("toggle-type"));
@@ -377,6 +390,7 @@ mod tests {
         assert!(props.contains_key("enabled"));
         assert!(props.contains_key("visible"));
         let sep = entry_props(&MenuEntry::Separator { id: 10 });
-        assert_eq!(sep.get("type").map(|v| v.to_string()), Some("separator".to_string()));
+        let sep_type = sep.get("type").and_then(crate::zvalue::owned_as_string);
+        assert_eq!(sep_type, Some("separator".to_string()));
     }
 }

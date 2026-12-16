@@ -109,7 +109,10 @@ impl MuteController {
         }
         self.desired = Some(want);
         (
-            vec![MuteAction::SetNodeMute { node_path: path, mute: want }],
+            vec![MuteAction::SetNodeMute {
+                node_path: path,
+                mute: want,
+            }],
             MuteToggleOutcome::Pending,
         )
     }
@@ -121,8 +124,11 @@ impl MuteController {
         if let (Some(path), Some(true), Some(orig)) =
             (self.uplink_path.clone(), self.desired, self.original)
         {
-            if orig != true {
-                actions.push(MuteAction::SetNodeMute { node_path: path, mute: orig });
+            if !orig {
+                actions.push(MuteAction::SetNodeMute {
+                    node_path: path,
+                    mute: orig,
+                });
             } else {
                 // original was muted anyway; nothing to restore
             }
@@ -133,12 +139,20 @@ impl MuteController {
 
     /// Bluetooth reconnected and a (possibly new) uplink node appeared:
     /// re-apply our desired state.
-    pub fn reapply(&mut self, mac: &str, node_path: Option<&str>, node_mute: Option<bool>) -> Vec<MuteAction> {
+    pub fn reapply(
+        &mut self,
+        mac: &str,
+        node_path: Option<&str>,
+        node_mute: Option<bool>,
+    ) -> Vec<MuteAction> {
         self.set_uplink(mac, node_path, node_mute);
         let mut actions = Vec::new();
         if let (Some(path), Some(want)) = (self.uplink_path.clone(), self.desired) {
             if self.last_actual != Some(want) {
-                actions.push(MuteAction::SetNodeMute { node_path: path, mute: want });
+                actions.push(MuteAction::SetNodeMute {
+                    node_path: path,
+                    mute: want,
+                });
             }
         }
         actions
@@ -178,14 +192,26 @@ mod tests {
         c.set_uplink("409f38aabbcc", Some("/org/pipewire/Node_1"), Some(false));
 
         let (actions, _) = c.toggle();
-        assert_eq!(actions, vec![MuteAction::SetNodeMute { node_path: "/org/pipewire/Node_1".into(), mute: true }]);
+        assert_eq!(
+            actions,
+            vec![MuteAction::SetNodeMute {
+                node_path: "/org/pipewire/Node_1".into(),
+                mute: true
+            }]
+        );
 
         let _ = c.on_mute_result(true);
         assert_eq!(c.actual(), Some(true));
 
         // call ends -> restore original (unmuted)
         let restore = c.restore();
-        assert_eq!(restore, vec![MuteAction::SetNodeMute { node_path: "/org/pipewire/Node_1".into(), mute: false }]);
+        assert_eq!(
+            restore,
+            vec![MuteAction::SetNodeMute {
+                node_path: "/org/pipewire/Node_1".into(),
+                mute: false
+            }]
+        );
         assert_eq!(c.desired(), None);
         assert_eq!(c.uplink_path, None);
     }
@@ -213,12 +239,24 @@ mod tests {
 
         // Bluetooth reconnect: node recreated, fresh unmuted state.
         let actions = c.reapply("mac1", Some("/n2"), Some(false));
-        assert_eq!(actions, vec![MuteAction::SetNodeMute { node_path: "/n2".into(), mute: true }]);
+        assert_eq!(
+            actions,
+            vec![MuteAction::SetNodeMute {
+                node_path: "/n2".into(),
+                mute: true
+            }]
+        );
 
         let _ = c.on_mute_result(true);
         // and restore still works on the new node path
         let restore = c.restore();
-        assert_eq!(restore, vec![MuteAction::SetNodeMute { node_path: "/n2".into(), mute: false }]);
+        assert_eq!(
+            restore,
+            vec![MuteAction::SetNodeMute {
+                node_path: "/n2".into(),
+                mute: false
+            }]
+        );
     }
 
     #[test]

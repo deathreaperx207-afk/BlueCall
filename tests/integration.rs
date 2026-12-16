@@ -11,7 +11,7 @@ use bluecall_lib::events::{AppEvent, Command, MuteState, TelephonyEvent};
 use bluecall_lib::orchestrator::{Channels, Orchestrator};
 use bluecall_lib::sim::{PipeWireSim, SimShared, TelephonySim};
 use bluecall_lib::state::UiDirective;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
 
@@ -67,13 +67,14 @@ fn telephony_end_to_end() {
 
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<Command>();
         let (orch, internal_rx) =
-            Orchestrator::new(conn.clone(), Config::default(), sink, None).await;
+            Orchestrator::new(conn.clone(), None, Config::default(), sink, None).await;
 
         let (tel_tx, tel_rx) = mpsc::channel::<TelephonyEvent>(64);
         let (_blz_tx, blz_rx) = mpsc::channel::<bluecall_lib::events::BluezEvent>(8);
         let (_aud_tx, aud_rx) = mpsc::channel::<bluecall_lib::events::AudioEvent>(8);
         let (_ntf_tx, ntf_rx) = mpsc::channel::<bluecall_lib::events::NotifyEvent>(8);
-        let (_menu_tx, menu_rx) = mpsc::unbounded_channel::<bluecall_lib::tray::dbusmenu::MenuEvent>();
+        let (_menu_tx, menu_rx) =
+            mpsc::unbounded_channel::<bluecall_lib::tray::dbusmenu::MenuEvent>();
 
         tokio::spawn(bluecall_lib::telephony::run_watcher(conn.clone(), tel_tx));
 
@@ -86,7 +87,7 @@ fn telephony_end_to_end() {
             menu_rx,
             internal_rx,
         };
-        let orch_handle = tokio::spawn(orch.run(ch));
+        let orch_handle = tokio::spawn(Orchestrator::run(orch, ch));
 
         // Helper: wait for the next matching event with a timeout.
         async fn wait_for(
@@ -115,10 +116,20 @@ fn telephony_end_to_end() {
         let is_pill = |ev: &AppEvent| matches!(ev, AppEvent::Pill(_));
 
         // 1. Incoming call → ShowIncoming directive.
-        let path = telephony.incoming_call(Some("Alice Morgan"), "+15551234567").await;
+        let path = telephony
+            .incoming_call(Some("Alice Morgan"), "+15551234567")
+            .await;
         telephony.serve_call(&path).await;
-        let ev = wait_for(&mut ev_rx, |e| matches!(e, AppEvent::Pill(UiDirective::ShowIncoming { .. })), "ShowIncoming").await;
-        if let AppEvent::Pill(UiDirective::ShowIncoming { caller, waiting, .. }) = ev {
+        let ev = wait_for(
+            &mut ev_rx,
+            |e| matches!(e, AppEvent::Pill(UiDirective::ShowIncoming { .. })),
+            "ShowIncoming",
+        )
+        .await;
+        if let AppEvent::Pill(UiDirective::ShowIncoming {
+            caller, waiting, ..
+        }) = ev
+        {
             assert_eq!(caller.display_name(), "Alice Morgan");
             assert!(!waiting);
         } else {
@@ -126,34 +137,79 @@ fn telephony_end_to_end() {
         }
 
         // 2. Answer → ShowActive.
-        cmd_tx.send(Command::Answer { call_path: path.clone() }).unwrap();
-        wait_for(&mut ev_rx, |e| matches!(e, AppEvent::Pill(UiDirective::ShowActive { .. })), "ShowActive").await;
+        cmd_tx
+            .send(Command::Answer {
+                call_path: path.clone(),
+            })
+            .unwrap();
+        wait_for(
+            &mut ev_rx,
+            |e| matches!(e, AppEvent::Pill(UiDirective::ShowActive { .. })),
+            "ShowActive",
+        )
+        .await;
         tokio::time::sleep(Duration::from_millis(150)).await;
         assert!(
-            shared.method_log().iter().any(|m| m == &format!("Answer:{path}")),
+            shared
+                .method_log()
+                .iter()
+                .any(|m| m == &format!("Answer:{path}")),
             "Answer() D-Bus method must reach the simulator"
         );
 
         // 3. Mute → MuteState::On, node actually muted.
         cmd_tx.send(Command::ToggleMute).unwrap();
-        let ev = wait_for(&mut ev_rx, |e| matches!(e, AppEvent::Mute(MuteState::On)), "Mute On").await;
+        let ev = wait_for(
+            &mut ev_rx,
+            |e| matches!(e, AppEvent::Mute(MuteState::On)),
+            "Mute On",
+        )
+        .await;
         let _ = ev;
         tokio::time::sleep(Duration::from_millis(150)).await;
-        assert!(shared.with_state(|s| s.uplink_muted), "node mute must be true");
+        assert!(
+            shared.with_state(|s| s.uplink_muted),
+            "node mute must be true"
+        );
 
         // 4. Unmute.
         cmd_tx.send(Command::ToggleMute).unwrap();
-        wait_for(&mut ev_rx, |e| matches!(e, AppEvent::Mute(MuteState::Off)), "Mute Off").await;
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        assert!(!shared.with_state(|s| s.uplink_muted), "node mute must be false");
-
-        // 5. Decline → Hangup() → ShowEnded → Hide.
-        cmd_tx.send(Command::Decline { call_path: path.clone() }).unwrap();
-        wait_for(&mut ev_rx, |e| matches!(e, AppEvent::Pill(UiDirective::ShowEnded { .. })), "ShowEnded").await;
-        wait_for(&mut ev_rx, |e| matches!(e, AppEvent::Pill(UiDirective::Hide)), "Hide").await;
+        wait_for(
+            &mut ev_rx,
+            |e| matches!(e, AppEvent::Mute(MuteState::Off)),
+            "Mute Off",
+        )
+        .await;
         tokio::time::sleep(Duration::from_millis(150)).await;
         assert!(
-            shared.method_log().iter().any(|m| m == &format!("Hangup:{path}")),
+            !shared.with_state(|s| s.uplink_muted),
+            "node mute must be false"
+        );
+
+        // 5. Decline → Hangup() → ShowEnded → Hide.
+        cmd_tx
+            .send(Command::Decline {
+                call_path: path.clone(),
+            })
+            .unwrap();
+        wait_for(
+            &mut ev_rx,
+            |e| matches!(e, AppEvent::Pill(UiDirective::ShowEnded { .. })),
+            "ShowEnded",
+        )
+        .await;
+        wait_for(
+            &mut ev_rx,
+            |e| matches!(e, AppEvent::Pill(UiDirective::Hide)),
+            "Hide",
+        )
+        .await;
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert!(
+            shared
+                .method_log()
+                .iter()
+                .any(|m| m == &format!("Hangup:{path}")),
             "Hangup() D-Bus method must reach the simulator"
         );
 
@@ -166,10 +222,21 @@ fn telephony_end_to_end() {
                 let mut stream = zbus::MessageStream::from(conn);
                 use futures_lite::StreamExt;
                 while let Some(Ok(msg)) = stream.next().await {
-                    if msg.member().map(|m| m.as_str()) == Some("NameOwnerChanged") {
-                        if let Ok((name, _o, _n)) = msg.body().deserialize::<(String, String, String)>().await {
+                    if msg
+                        .header()
+                        .member()
+                        .map(|m| m.as_str().to_string())
+                        .as_deref()
+                        == Some("NameOwnerChanged")
+                    {
+                        if let Ok((name, _o, _n)) =
+                            msg.body().deserialize::<(String, String, String)>()
+                        {
                             if name == "org.pipewire.Telephony" {
-                                let _ = svc_tx.send(TelephonyEvent::ServiceUp { hfp_role_enabled: Some(true), codecs: vec![] });
+                                let _ = svc_tx.send(TelephonyEvent::ServiceUp {
+                                    hfp_role_enabled: Some(true),
+                                    codecs: vec![],
+                                });
                             }
                         }
                     }
@@ -194,7 +261,10 @@ fn telephony_end_to_end() {
                 unexpected += 1;
             }
         }
-        assert_eq!(unexpected, 0, "duplicate state events must not hide the pill");
+        assert_eq!(
+            unexpected, 0,
+            "duplicate state events must not hide the pill"
+        );
 
         orch_handle.abort();
         let _ = cmd_tx;

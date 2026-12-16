@@ -10,14 +10,14 @@ use crate::events::{
     AppEvent, AudioEvent, BluezEvent, Command, HfpState, LinkStatus, MuteState, NotifyEvent,
     TelephonyEvent,
 };
+use crate::mute::{MuteAction, MuteController};
 use crate::pipewire_audio::AudioSnapshot;
 use crate::state::{CallBook, CallerInfo, PillPresenter, UiDirective};
 use crate::tray::dbusmenu::MenuEvent;
 use crate::tray::TrayShared;
 use crate::zvalue::{mac_from_bluez_path, normalize_mac};
-use crate::mute::{MuteAction, MuteController};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use zbus::Connection;
 
 pub type Sink = Arc<dyn Fn(AppEvent) + Send + Sync>;
@@ -25,6 +25,8 @@ pub type Sink = Arc<dyn Fn(AppEvent) + Send + Sync>;
 #[derive(Debug, Clone, Default)]
 struct AgIdent {
     mac: Option<String>,
+    /// Kept for richer status lines later; not shown yet.
+    #[allow(dead_code)]
     alias: Option<String>,
 }
 
@@ -73,7 +75,10 @@ impl Orchestrator {
         config: Config,
         sink: Sink,
         tray: Option<Arc<TrayShared>>,
-    ) -> (Arc<Mutex<Orchestrator>>, tokio::sync::mpsc::UnboundedReceiver<Internal>) {
+    ) -> (
+        Arc<tokio::sync::Mutex<Orchestrator>>,
+        tokio::sync::mpsc::UnboundedReceiver<Internal>,
+    ) {
         let (internal_tx, internal_rx) = tokio::sync::mpsc::unbounded_channel();
         let orch = Orchestrator {
             conn,
@@ -94,13 +99,13 @@ impl Orchestrator {
             live_calls_before: false,
             internal_tx,
         };
-        (Arc::new(Mutex::new(orch)), internal_rx)
+        (Arc::new(tokio::sync::Mutex::new(orch)), internal_rx)
     }
 
     /// Main event loop — returns when the core should stop.
-    pub async fn run(self: Arc<Mutex<Orchestrator>>, ch: Channels) {
+    pub async fn run(me: Arc<tokio::sync::Mutex<Orchestrator>>, ch: Channels) {
         {
-            let mut me = self.lock().expect("orch lock");
+            let mut me = me.lock().await;
             me.bootstrap().await;
         }
         let Channels {
@@ -117,50 +122,50 @@ impl Orchestrator {
             tokio::select! {
                 ev = telephony_rx.recv() => {
                     let Some(ev) = ev else { break };
-                    let mut me = self.lock().expect("orch lock");
+                    let mut me = me.lock().await;
                     me.on_telephony(ev).await;
                 }
                 ev = bluez_rx.recv() => {
                     let Some(ev) = ev else { break };
-                    let mut me = self.lock().expect("orch lock");
+                    let mut me = me.lock().await;
                     me.on_bluez(ev).await;
                 }
                 ev = audio_rx.recv() => {
                     let Some(ev) = ev else { break };
-                    let mut me = self.lock().expect("orch lock");
+                    let mut me = me.lock().await;
                     me.on_audio(ev).await;
                 }
                 ev = notify_rx.recv() => {
                     let Some(ev) = ev else { break };
-                    let mut me = self.lock().expect("orch lock");
+                    let mut me = me.lock().await;
                     me.on_notify(ev).await;
                 }
                 ev = cmd_rx.recv() => {
                     let Some(ev) = ev else { break };
                     let quit = matches!(ev, Command::Quit);
                     {
-                        let mut me = self.lock().expect("orch lock");
+                        let mut me = me.lock().await;
                         me.on_command(ev).await;
                     }
                     if quit {
-                        self.lock().expect("orch lock").emit(AppEvent::Quit);
+                        me.lock().await.emit(AppEvent::Quit);
                         break;
                     }
                 }
                 ev = menu_rx.recv() => {
                     let Some(ev) = ev else { break };
                     let quit = {
-                        let mut me = self.lock().expect("orch lock");
+                        let mut me = me.lock().await;
                         me.on_menu(ev).await
                     };
                     if quit {
-                        self.lock().expect("orch lock").emit(AppEvent::Quit);
+                        me.lock().await.emit(AppEvent::Quit);
                         break;
                     }
                 }
                 ev = internal_rx.recv() => {
                     let Some(ev) = ev else { break };
-                    let mut me = self.lock().expect("orch lock");
+                    let mut me = me.lock().await;
                     match ev {
                         Internal::HideEnded => me.hide_ended_pill(),
                         Internal::NotificationId { call_path, id } => {
@@ -181,7 +186,9 @@ impl Orchestrator {
         if let Some(sys) = &self.bluez_conn {
             self.bluez_snap = crate::bluez::snapshot_now(sys).await;
         }
-        self.audio_snap = Some(Arc::new(crate::pipewire_audio::full_snapshot(&self.conn).await));
+        self.audio_snap = Some(Arc::new(
+            crate::pipewire_audio::full_snapshot(&self.conn).await,
+        ));
         self.sync_uplink();
         self.refresh_status().await;
         self.update_tray().await;
@@ -271,7 +278,9 @@ impl Orchestrator {
     async fn on_telephony(&mut self, ev: TelephonyEvent) {
         log_debug!("telephony event: {ev:?}");
         match ev {
-            TelephonyEvent::ServiceUp { hfp_role_enabled, .. } => {
+            TelephonyEvent::ServiceUp {
+                hfp_role_enabled, ..
+            } => {
                 self.telephony_available = true;
                 self.hfp_role = hfp_role_enabled;
                 self.refresh_status().await;
@@ -297,7 +306,12 @@ impl Orchestrator {
                 self.schedule_hide();
                 self.refresh_status().await;
             }
-            TelephonyEvent::AgAdded { path, device_object_path, address, alias } => {
+            TelephonyEvent::AgAdded {
+                path,
+                device_object_path,
+                address,
+                alias,
+            } => {
                 let mac = device_object_path
                     .as_deref()
                     .and_then(mac_from_bluez_path)
@@ -310,13 +324,21 @@ impl Orchestrator {
                 self.ags.remove(&path);
                 self.refresh_status().await;
             }
-            TelephonyEvent::CallAdded { path, state, line_identification, name } => {
-                let changed = self.book.upsert(&path, state.as_deref(), line_identification, name);
+            TelephonyEvent::CallAdded {
+                path,
+                state,
+                line_identification,
+                name,
+            } => {
+                let number = line_identification.clone();
+                let changed = self
+                    .book
+                    .upsert(&path, state.as_deref(), line_identification, name);
                 log_debug!(
                     "call {path}: state={state:?} number={} (changed={changed})",
-                    crate::logger::redact_maybe_number(&line_identification)
+                    crate::logger::redact_maybe_number(&number)
                 );
-                self.process_call_changes();
+                self.process_call_changes().await;
             }
             TelephonyEvent::CallRemoved { path } => {
                 if let Some(rec) = self.book.get(&path).cloned() {
@@ -330,15 +352,22 @@ impl Orchestrator {
                                 self.shown_call = None;
                             }
                         }
-                        self.process_call_changes();
+                        self.process_call_changes().await;
                     }
                 }
             }
-            TelephonyEvent::CallPropsChanged { path, state, line_identification, name } => {
-                let changed = self.book.upsert(&path, state.as_deref(), line_identification, name);
+            TelephonyEvent::CallPropsChanged {
+                path,
+                state,
+                line_identification,
+                name,
+            } => {
+                let changed = self
+                    .book
+                    .upsert(&path, state.as_deref(), line_identification, name);
                 if changed {
                     log_debug!("call {path}: changed (state={state:?})");
-                    self.process_call_changes();
+                    self.process_call_changes().await;
                 }
             }
         }
@@ -347,7 +376,7 @@ impl Orchestrator {
 
     /// After any call-book mutation: recompute the pill directive and apply
     /// side effects (notifications, mute restore).
-    fn process_call_changes(&mut self) {
+    async fn process_call_changes(&mut self) {
         let (directive, effects) = self.presenter.compute(&self.book);
         if !matches!(directive, UiDirective::Nothing) {
             if let UiDirective::ShowIncoming { call_path, .. } = &directive {
@@ -368,7 +397,7 @@ impl Orchestrator {
                     }
                 }
                 crate::state::SideEffect::CloseIncomingNotification { call_path } => {
-                    self.close_notification_for(&call_path);
+                    self.close_notification_for(&call_path).await;
                 }
             }
         }
@@ -499,7 +528,11 @@ impl Orchestrator {
                 match crate::pipewire_audio::set_node_mute(&conn, &node_path, mute).await {
                     Ok(actual) => {
                         log_debug!("mute set to {mute}; node reports {actual}");
-                        (sink)(AppEvent::Mute(if actual { MuteState::On } else { MuteState::Off }));
+                        (sink)(AppEvent::Mute(if actual {
+                            MuteState::On
+                        } else {
+                            MuteState::Off
+                        }));
                     }
                     Err(e) => {
                         log_warn!("mute action failed: {e}");
@@ -526,7 +559,10 @@ impl Orchestrator {
 
     async fn on_notify(&mut self, ev: NotifyEvent) {
         match ev {
-            NotifyEvent::ActionInvoked { notification_id, action } => {
+            NotifyEvent::ActionInvoked {
+                notification_id,
+                action,
+            } => {
                 // Map notification id → call path.
                 let path = self
                     .notification_ids
@@ -560,7 +596,9 @@ impl Orchestrator {
                 let (actions, outcome) = self.mute.toggle();
                 match outcome {
                     crate::mute::MuteToggleOutcome::Unavailable => {
-                        log_warn!("mute: no confident HFP uplink identified; refusing to mute anything");
+                        log_warn!(
+                            "mute: no confident HFP uplink identified; refusing to mute anything"
+                        );
                         self.emit(AppEvent::Mute(MuteState::Unavailable));
                     }
                     crate::mute::MuteToggleOutcome::NoCall => {}
@@ -570,7 +608,13 @@ impl Orchestrator {
             Command::TestNotification => {
                 let conn = self.conn.clone();
                 tokio::spawn(async move {
-                    if let Err(e) = crate::notify::notify_simple(&conn, "BlueCall test", "If you can read this, notifications work.").await {
+                    if let Err(e) = crate::notify::notify_simple(
+                        &conn,
+                        "BlueCall test",
+                        "If you can read this, notifications work.",
+                    )
+                    .await
+                    {
                         log_warn!("test notification failed: {e}");
                     }
                 });
@@ -695,7 +739,7 @@ pub async fn start_core(
         menu_rx,
         internal_rx,
     };
-    orch.run(ch).await;
+    Orchestrator::run(orch, ch).await;
     log_info!("core event loop ended");
     Ok(())
 }

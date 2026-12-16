@@ -8,11 +8,12 @@
 //! D-Bus session without any hardware. **Never run against your real session
 //! bus** — the binary guards against this; tests use a private bus.
 
-use crate::telephony::{IF_AG, IF_CALL, IF_MANAGER, ManagedObjects};
+use crate::telephony::{ManagedObjects, IF_AG, IF_CALL, IF_MANAGER};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, Value};
-use zbus::{Connection, ObjectServer};
+use zbus::interface;
+use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
+use zbus::Connection;
 
 pub const SIM_MAC: &str = "40:9F:38:AA:BB:CC";
 
@@ -25,17 +26,23 @@ pub struct SimCall {
 }
 
 #[derive(Default)]
-struct SimState {
-    calls: Vec<SimCall>,
-    next_id: u32,
+pub struct SimState {
+    pub calls: Vec<SimCall>,
+    pub next_id: u32,
     /// Method calls performed by BlueCall on our call objects ("Answer:/c1" ...).
-    method_log: Vec<String>,
-    uplink_muted: bool,
+    pub method_log: Vec<String>,
+    pub uplink_muted: bool,
 }
 
 #[derive(Clone)]
 pub struct SimShared {
     pub state: Arc<Mutex<SimState>>,
+}
+
+impl Default for SimShared {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl SimShared {
@@ -45,7 +52,7 @@ impl SimShared {
         }
     }
 
-    fn with_state<T>(&self, f: impl FnOnce(&mut SimState) -> T) -> T {
+    pub fn with_state<T>(&self, f: impl FnOnce(&mut SimState) -> T) -> T {
         let mut guard = self.state.lock().expect("sim lock");
         f(&mut guard)
     }
@@ -66,19 +73,19 @@ pub struct SimManagerIface {
     shared: SimShared,
 }
 
-#[dbus_interface(name = "org.pipewire.Telephony.Manager")]
+#[interface(name = "org.pipewire.Telephony.Manager")]
 impl SimManagerIface {
-    #[dbus_property(name = "SupportedCodecs")]
+    #[zbus(property)]
     async fn supported_codecs(&self) -> Vec<String> {
         vec!["HFP 1.7".into(), "HSP 1.2".into()]
     }
 
-    #[dbus_property(name = "HasHfp")]
+    #[zbus(property)]
     async fn has_hfp(&self) -> bool {
         true
     }
 
-    #[dbus_property(name = "HasHsp")]
+    #[zbus(property)]
     async fn has_hsp(&self) -> bool {
         false
     }
@@ -92,54 +99,57 @@ pub struct SimCallIface {
     tx: tokio::sync::mpsc::UnboundedSender<SimCmd>,
 }
 
-#[dbus_interface(name = "org.pipewire.Telephony.Call")]
+#[interface(name = "org.pipewire.Telephony.Call")]
 impl SimCallIface {
-    #[dbus_property(name = "State")]
+    #[zbus(property)]
     async fn state(&self) -> String {
-        self.shared
-            .with_state(|s| {
-                s.calls
-                    .iter()
-                    .find(|c| c.path == self.path)
-                    .map(|c| c.state.clone())
-                    .unwrap_or_else(|| "disconnected".into())
-            })
+        self.shared.with_state(|s| {
+            s.calls
+                .iter()
+                .find(|c| c.path == self.path)
+                .map(|c| c.state.clone())
+                .unwrap_or_else(|| "disconnected".into())
+        })
     }
 
-    #[dbus_property(name = "LineIdentification")]
+    #[zbus(property)]
     async fn line_identification(&self) -> String {
-        self.shared
-            .with_state(|s| {
-                s.calls
-                    .iter()
-                    .find(|c| c.path == self.path)
-                    .map(|c| c.number.clone())
-                    .unwrap_or_default()
-            })
+        self.shared.with_state(|s| {
+            s.calls
+                .iter()
+                .find(|c| c.path == self.path)
+                .map(|c| c.number.clone())
+                .unwrap_or_default()
+        })
     }
 
-    #[dbus_property(name = "Name")]
+    #[zbus(property)]
     async fn name(&self) -> String {
-        self.shared
-            .with_state(|s| {
-                s.calls
-                    .iter()
-                    .find(|c| c.path == self.path)
-                    .and_then(|c| c.name.clone())
-                    .unwrap_or_default()
-            })
+        self.shared.with_state(|s| {
+            s.calls
+                .iter()
+                .find(|c| c.path == self.path)
+                .and_then(|c| c.name.clone())
+                .unwrap_or_default()
+        })
     }
 
-    #[dbus_interface(name = "Answer")]
+    #[zbus(name = "Answer")]
     async fn answer(&self) {
-        self.shared.with_state(|s| s.method_log.push(format!("Answer:{}", self.path)));
-        let _ = self.tx.send(SimCmd::Answer { path: self.path.clone() });
+        self.shared
+            .with_state(|s| s.method_log.push(format!("Answer:{}", self.path)));
+        let _ = self.tx.send(SimCmd::Answer {
+            path: self.path.clone(),
+        });
     }
 
-    #[dbus_interface(name = "Hangup")]
+    #[zbus(name = "Hangup")]
     async fn hangup(&self) {
-        self.shared.with_state(|s| s.method_log.push(format!("Hangup:{}", self.path)));
-        let _ = self.tx.send(SimCmd::Hangup { path: self.path.clone() });
+        self.shared
+            .with_state(|s| s.method_log.push(format!("Hangup:{}", self.path)));
+        let _ = self.tx.send(SimCmd::Hangup {
+            path: self.path.clone(),
+        });
     }
 }
 
@@ -155,19 +165,23 @@ pub struct SimObjectManager {
     shared: SimShared,
 }
 
-#[dbus_interface(name = "org.freedesktop.DBus.ObjectManager")]
+#[interface(name = "org.freedesktop.DBus.ObjectManager")]
 impl SimObjectManager {
     async fn get_managed_objects(&self) -> ManagedObjects {
         let mut out: ManagedObjects = HashMap::new();
         // Manager object.
-        let root: OwnedObjectPath =
-            ObjectPath::try_from(crate::TELEPHONY_PATH).expect("valid").into();
+        let root: OwnedObjectPath = ObjectPath::try_from(crate::TELEPHONY_PATH)
+            .expect("valid")
+            .into();
         let mut ifaces = HashMap::new();
         let mut mgr_props = HashMap::new();
-        mgr_props.insert("HasHfp".to_string(), Value::new(true));
+        mgr_props.insert("HasHfp".to_string(), ov(Value::new(true)));
         mgr_props.insert(
             "SupportedCodecs".to_string(),
-            Value::new(vec!["HFP 1.7".to_string(), "HSP 1.2".to_string()]),
+            ov(Value::new(vec![
+                "HFP 1.7".to_string(),
+                "HSP 1.2".to_string(),
+            ])),
         );
         ifaces.insert(IF_MANAGER.to_string(), mgr_props);
         out.insert(root, ifaces);
@@ -179,20 +193,33 @@ impl SimObjectManager {
                 .into();
         let mut ag_ifaces = HashMap::new();
         let mut ag_props = HashMap::new();
-        ag_props.insert("Device".to_string(), Value::new(format!("/org/bluez/hci0/dev_{}", SIM_MAC.replace(':', "_"))));
-        ag_props.insert("Codec".to_string(), Value::new("mSBC".to_string()));
+        ag_props.insert(
+            "Device".to_string(),
+            ov(Value::new(format!(
+                "/org/bluez/hci0/dev_{}",
+                SIM_MAC.replace(':', "_")
+            ))),
+        );
+        ag_props.insert("Codec".to_string(), ov(Value::new("mSBC".to_string())));
         ag_ifaces.insert(IF_AG.to_string(), ag_props);
         out.insert(ag_path, ag_ifaces);
 
         // Calls.
         let calls = self.shared.with_state(|s| s.calls.clone());
         for call in calls {
-            let path: OwnedObjectPath =
-                ObjectPath::try_from(call.path.clone()).expect("valid").into();
+            let path: OwnedObjectPath = ObjectPath::try_from(call.path.clone())
+                .expect("valid")
+                .into();
             let mut props = HashMap::new();
-            props.insert("State".to_string(), Value::new(call.state.clone()));
-            props.insert("LineIdentification".to_string(), Value::new(call.number.clone()));
-            props.insert("Name".to_string(), Value::new(call.name.clone().unwrap_or_default()));
+            props.insert("State".to_string(), ov(Value::new(call.state.clone())));
+            props.insert(
+                "LineIdentification".to_string(),
+                ov(Value::new(call.number.clone())),
+            );
+            props.insert(
+                "Name".to_string(),
+                ov(Value::new(call.name.clone().unwrap_or_default())),
+            );
             let mut ifaces = HashMap::new();
             ifaces.insert(IF_CALL.to_string(), props);
             out.insert(path, ifaces);
@@ -216,12 +243,19 @@ impl TelephonySim {
 
         {
             let os = conn.object_server();
-            os.at(crate::TELEPHONY_PATH, SimManagerIface { shared: shared.clone() })
-                .await
-                .expect("serve manager");
             os.at(
                 crate::TELEPHONY_PATH,
-                SimObjectManager { shared: shared.clone() },
+                SimManagerIface {
+                    shared: shared.clone(),
+                },
+            )
+            .await
+            .expect("serve manager");
+            os.at(
+                crate::TELEPHONY_PATH,
+                SimObjectManager {
+                    shared: shared.clone(),
+                },
             )
             .await
             .expect("serve object manager");
@@ -272,12 +306,18 @@ impl TelephonySim {
             p
         });
 
-        let ifaces: HashMap<String, HashMap<String, Value>> = HashMap::from([(
+        let ifaces: HashMap<String, HashMap<String, Value<'static>>> = HashMap::from([(
             IF_CALL.to_string(),
             HashMap::from([
                 ("State".to_string(), Value::new("incoming".to_string())),
-                ("LineIdentification".to_string(), Value::new(number.to_string())),
-                ("Name".to_string(), Value::new(name.unwrap_or("").to_string())),
+                (
+                    "LineIdentification".to_string(),
+                    Value::new(number.to_string()),
+                ),
+                (
+                    "Name".to_string(),
+                    Value::new(name.unwrap_or("").to_string()),
+                ),
             ]),
         )]);
         let os_path = ObjectPath::try_from(crate::TELEPHONY_PATH).expect("valid");
@@ -288,7 +328,10 @@ impl TelephonySim {
                 os_path,
                 "org.freedesktop.DBus.ObjectManager",
                 "InterfacesAdded",
-                &(zbus::zvariant::ObjectPath::try_from(path.as_str()).expect("valid"), ifaces),
+                &(
+                    zbus::zvariant::ObjectPath::try_from(path.as_str()).expect("valid"),
+                    ifaces,
+                ),
             )
             .await;
         path
@@ -296,7 +339,7 @@ impl TelephonySim {
 
     /// Serve the call object (after InterfacesAdded so state queries work).
     pub async fn serve_call(&self, path: &str) {
-        let os: &ObjectServer = self.conn.object_server();
+        let os = self.conn.object_server();
         let iface = SimCallIface {
             shared: self.shared.clone(),
             path: path.to_string(),
@@ -323,7 +366,8 @@ async fn set_call_state(conn: &Connection, shared: &SimShared, path: &str, state
             c.state = state.to_string();
         }
     });
-    let props: HashMap<String, Value> = HashMap::from([("State".to_string(), Value::new(state.to_string()))]);
+    let props: HashMap<String, Value<'static>> =
+        HashMap::from([("State".to_string(), Value::new(state.to_string()))]);
     let opath = ObjectPath::try_from(path.to_string()).expect("valid");
     let _ = conn
         .emit_signal(
@@ -345,8 +389,8 @@ async fn remove_call(conn: &Connection, shared: &SimShared, path: &str) {
     if !existed {
         return;
     }
-    let os: &ObjectServer = conn.object_server();
-    let _ = os.remove::<SimCallIface>(path).await;
+    let os = conn.object_server();
+    let _ = os.remove::<SimCallIface, _>(path).await;
     let ifaces: Vec<String> = vec![IF_CALL.to_string()];
     let opath = ObjectPath::try_from(path.to_string()).expect("valid");
     let root = ObjectPath::try_from(crate::TELEPHONY_PATH).expect("valid");
@@ -366,20 +410,57 @@ async fn remove_call(conn: &Connection, shared: &SimShared, path: &str) {
 pub const SIM_UPLINK_NODE: &str = "/org/pipewire/Node_101";
 pub const SIM_DEVICE_PATH: &str = "/org/pipewire/Device_100";
 
-fn node_props(muted: bool) -> HashMap<String, Value> {
+/// Convert an owned-static Value into OwnedValue (props maps in sim are owned).
+fn ov(v: Value<'static>) -> OwnedValue {
+    OwnedValue::try_from(v).expect("owned value")
+}
+
+/// Render sim props as a D-Bus variant value (a{sv}).
+fn props_as_value(props: &HashMap<String, OwnedValue>) -> OwnedValue {
+    let mut dict = HashMap::new();
+    for (k, v) in props {
+        dict.insert(k.clone(), Value::from(crate::zvalue::owned_variant(v)));
+    }
+    crate::zvalue::owned_variant(&dict)
+}
+
+/// Fresh owned copy of the props map (Value/OwnedValue are not Clone).
+fn props_owned_snapshot(props: &HashMap<String, OwnedValue>) -> HashMap<String, OwnedValue> {
+    props
+        .iter()
+        .map(|(k, v)| (k.clone(), crate::zvalue::owned_variant(v)))
+        .collect()
+}
+
+fn node_props(muted: bool) -> HashMap<String, OwnedValue> {
     HashMap::from([
-        ("node.name".to_string(), Value::new("bluez_input.40_9F_38_AA_BB_CC.1".to_string())),
-        ("media.class".to_string(), Value::new("Audio/Source".to_string())),
-        ("device.id".to_string(), Value::new(100u32)),
-        ("mute".to_string(), Value::new(muted)),
+        (
+            "node.name".to_string(),
+            ov(Value::new("bluez_input.40_9F_38_AA_BB_CC.1".to_string())),
+        ),
+        (
+            "media.class".to_string(),
+            ov(Value::new("Audio/Source".to_string())),
+        ),
+        ("device.id".to_string(), ov(Value::new(100u32))),
+        ("mute".to_string(), ov(Value::new(muted))),
     ])
 }
 
-fn device_props() -> HashMap<String, Value> {
+fn device_props() -> HashMap<String, OwnedValue> {
     HashMap::from([
-        ("device.name".to_string(), Value::new("bluez_card.40_9F_38_AA_BB_CC".to_string())),
-        ("device.alias".to_string(), Value::new("Sim Phone".to_string())),
-        ("device.address".to_string(), Value::new(SIM_MAC.to_string())),
+        (
+            "device.name".to_string(),
+            ov(Value::new("bluez_card.40_9F_38_AA_BB_CC".to_string())),
+        ),
+        (
+            "device.alias".to_string(),
+            ov(Value::new("Sim Phone".to_string())),
+        ),
+        (
+            "device.address".to_string(),
+            ov(Value::new(SIM_MAC.to_string())),
+        ),
     ])
 }
 
@@ -390,52 +471,55 @@ pub struct PipeWireSim {
 
 /// A PipeWire global: exposes org.freedesktop.DBus.Properties with `props`.
 pub struct SimPwObject {
-    props: Mutex<HashMap<String, Value>>,
+    props: Mutex<HashMap<String, OwnedValue>>,
     path: String,
     is_node: bool,
     shared: SimShared,
     conn: Connection,
 }
 
-#[dbus_interface(name = "org.freedesktop.DBus.Properties")]
+#[interface(name = "org.freedesktop.DBus.Properties")]
 impl SimPwObject {
-    async fn get(&self, _interface: String, property: String) -> Value<'static> {
+    async fn get(&self, _interface: String, property: String) -> OwnedValue {
         if property == "props" {
             let guard = self.props.lock().expect("sim props");
-            return Value::from(zvariant::to_owned_value(&*guard).expect("no fds"));
+            return props_as_value(&guard);
         }
-        Value::Bool(false)
+        crate::zvalue::owned_variant(&false)
     }
 
-    async fn get_all(&self, _interface: String) -> HashMap<String, Value> {
+    async fn get_all(&self, _interface: String) -> HashMap<String, OwnedValue> {
         let guard = self.props.lock().expect("sim props");
-        HashMap::from([(
-            "props".to_string(),
-            Value::from(zvariant::to_owned_value(&*guard).expect("no fds")),
-        )])
+        HashMap::from([("props".to_string(), props_as_value(&guard))])
     }
 
-    async fn set(&self, _interface: String, property: String, value: Value<'_>) -> zbus::fdo::Result<()> {
+    async fn set(
+        &self,
+        _interface: String,
+        property: String,
+        value: Value<'_>,
+    ) -> zbus::fdo::Result<()> {
         if property != "props" {
             return Err(zbus::fdo::Error::UnknownProperty(property));
         }
         let new_props = crate::zvalue::variant_props(&value);
-        let Some(mute_val) = new_props.get("mute").and_then(crate::zvalue::as_bool) else {
+        let Some(mute_val) = new_props
+            .get("mute")
+            .and_then(|v| crate::zvalue::as_bool(v))
+        else {
             return Ok(()); // ignore other writes
         };
         let props_now = {
             let mut guard = self.props.lock().expect("sim props");
-            guard.insert("mute".to_string(), Value::new(mute_val));
-            guard.clone()
+            guard.insert("mute".to_string(), ov(Value::new(mute_val)));
+            props_owned_snapshot(&guard)
         };
         if self.is_node {
             self.shared.with_state(|s| s.uplink_muted = mute_val);
             // Emit PropertiesChanged with the new props dict.
             let opath = ObjectPath::try_from(self.path.clone()).expect("valid");
-            let changed: HashMap<String, Value> = HashMap::from([(
-                "props".to_string(),
-                Value::from(zvariant::to_owned_value(&props_now).expect("no fds")),
-            )]);
+            let changed: HashMap<String, Value<'static>> =
+                HashMap::from([("props".to_string(), Value::from(props_now))]);
             let _ = self
                 .conn
                 .emit_signal(
@@ -443,7 +527,11 @@ impl SimPwObject {
                     opath,
                     "org.freedesktop.DBus.Properties",
                     "PropertiesChanged",
-                    &("org.freedesktop.DBus.Properties", changed, Vec::<String>::new()),
+                    &(
+                        "org.freedesktop.DBus.Properties",
+                        changed,
+                        Vec::<String>::new(),
+                    ),
                 )
                 .await;
         }
@@ -478,9 +566,9 @@ impl PipeWireSim {
             .expect("own pipewire name");
 
         // Announce the graph so watchers resync.
-        let ifaces: HashMap<String, HashMap<String, Value>> = HashMap::from([(
+        let ifaces: HashMap<String, HashMap<String, Value<'static>>> = HashMap::from([(
             "org.freedesktop.DBus.Properties".to_string(),
-            HashMap::from([("props".to_string(), Value::new(node_props(uplink_muted)))]),
+            HashMap::from([("props".to_string(), Value::from(node_props(uplink_muted)))]),
         )]);
         let root = ObjectPath::try_from("/org/pipewire").expect("valid");
         let _ = conn
@@ -489,7 +577,10 @@ impl PipeWireSim {
                 root.clone(),
                 "org.freedesktop.DBus.ObjectManager",
                 "InterfacesAdded",
-                &(ObjectPath::try_from(SIM_UPLINK_NODE).expect("valid"), ifaces.clone()),
+                &(
+                    ObjectPath::try_from(SIM_UPLINK_NODE).expect("valid"),
+                    &ifaces,
+                ),
             )
             .await;
         let _ = conn
@@ -498,7 +589,10 @@ impl PipeWireSim {
                 root,
                 "org.freedesktop.DBus.ObjectManager",
                 "InterfacesAdded",
-                &(ObjectPath::try_from(SIM_DEVICE_PATH).expect("valid"), ifaces),
+                &(
+                    ObjectPath::try_from(SIM_DEVICE_PATH).expect("valid"),
+                    ifaces,
+                ),
             )
             .await;
 

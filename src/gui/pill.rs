@@ -34,7 +34,6 @@ struct PillUi {
     mode: Mode,
     call_path: String,
     caller: CallerInfo,
-    muted: Option<MuteState>,
     started_at: Option<Instant>,
     overlay_dead: bool, // Wayland without layer-shell: notifications only
 }
@@ -46,16 +45,13 @@ pub struct PillWindow {
     sub_label: Label,
     incoming_buttons: gtk4::Box,
     active_buttons: gtk4::Box,
-    answer_btn: gtk4::Button,
-    decline_btn: gtk4::Button,
     mute_btn: gtk4::Button,
-    end_btn: gtk4::Button,
     layer: Option<&'static LayerShellLib>,
     ui: Arc<Mutex<PillUi>>,
     timer_id: Arc<Mutex<Option<glib::SourceId>>>,
     anim_id: Arc<Mutex<Option<glib::SourceId>>>,
-    top_margin: i32,
-    top_right: bool,
+    top_margin: std::cell::Cell<i32>,
+    top_right: std::cell::Cell<bool>,
 }
 
 fn initials(caller: &CallerInfo) -> String {
@@ -74,10 +70,9 @@ fn initials(caller: &CallerInfo) -> String {
 }
 
 fn avatar_hue(caller: &CallerInfo) -> (f64, f64, f64) {
-    let seed = caller
-        .display_name()
-        .bytes()
-        .fold(5381u64, |acc, b| acc.wrapping_mul(33).wrapping_add(b as u64));
+    let seed = caller.display_name().bytes().fold(5381u64, |acc, b| {
+        acc.wrapping_mul(33).wrapping_add(b as u64)
+    });
     let hue = (seed % 360) as f64 / 360.0;
     // derive two pleasant purple/blue-leaning colors
     let (r, g, b) = hsl_to_rgb(hue, 0.45, 0.45);
@@ -85,7 +80,11 @@ fn avatar_hue(caller: &CallerInfo) -> (f64, f64, f64) {
 }
 
 fn hsl_to_rgb(h: f64, s: f64, l: f64) -> (f64, f64, f64) {
-    let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
+    let q = if l < 0.5 {
+        l * (1.0 + s)
+    } else {
+        l + s - l * s
+    };
     let p = 2.0 * l - q;
     let f = |mut t: f64| {
         if t < 0.0 {
@@ -139,17 +138,14 @@ pub const PILL_CSS: &str = r#"
 "#;
 
 impl PillWindow {
-    pub fn new(
-        config: &Config,
-        cmd_tx: tokio::sync::mpsc::UnboundedSender<Command>,
-    ) -> Self {
+    pub fn new(config: &Config, cmd_tx: tokio::sync::mpsc::UnboundedSender<Command>) -> Self {
         let window = gtk4::Window::new();
         window.set_decorated(false);
         window.set_resizable(false);
         window.add_css_class("pill-window");
-        window.set_type_hint(gdk::SurfaceTypeHint::Dock);
-        window.set_accept_focus(false);
-        let _ = window.set_focus_on_map(false);
+        // The pill must never steal keyboard focus (spec: layer-shell KB_ON_DEMAND;
+        // plain windows: not focusable).
+        window.set_focusable(false);
 
         let pill = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
         pill.add_css_class("pill");
@@ -178,14 +174,14 @@ impl PillWindow {
         let incoming_buttons = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         let decline_btn = gtk4::Button::new();
         decline_btn.add_css_class("decline-btn");
-        let d_icon = Image::from_icon_name(Some("call-stop-symbolic"));
+        let d_icon = Image::from_icon_name("call-stop-symbolic");
         d_icon.set_pixel_size(22);
         decline_btn.set_child(Some(&d_icon));
         decline_btn.set_tooltip_text(Some("Decline"));
 
         let answer_btn = gtk4::Button::new();
         answer_btn.add_css_class("answer-btn");
-        let a_icon = Image::from_icon_name(Some("call-start-symbolic"));
+        let a_icon = Image::from_icon_name("call-start-symbolic");
         a_icon.set_pixel_size(22);
         answer_btn.set_child(Some(&a_icon));
         answer_btn.set_tooltip_text(Some("Answer"));
@@ -196,14 +192,14 @@ impl PillWindow {
         let active_buttons = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         let mute_btn = gtk4::Button::new();
         mute_btn.add_css_class("mute-btn");
-        let m_icon = Image::from_icon_name(Some("microphone-sensitivity-high-symbolic"));
+        let m_icon = Image::from_icon_name("microphone-sensitivity-high-symbolic");
         m_icon.set_pixel_size(22);
         mute_btn.set_child(Some(&m_icon));
         mute_btn.set_tooltip_text(Some("Mute microphone"));
 
         let end_btn = gtk4::Button::new();
         end_btn.add_css_class("end-btn");
-        let e_icon = Image::from_icon_name(Some("call-stop-symbolic"));
+        let e_icon = Image::from_icon_name("call-stop-symbolic");
         e_icon.set_pixel_size(22);
         end_btn.set_child(Some(&e_icon));
         end_btn.set_tooltip_text(Some("End call"));
@@ -225,7 +221,6 @@ impl PillWindow {
             mode: Mode::Hidden,
             call_path: String::new(),
             caller: CallerInfo::empty(),
-            muted: None,
             started_at: None,
             overlay_dead: false,
         }));
@@ -234,10 +229,7 @@ impl PillWindow {
             avatar.set_draw_func(move |_area, cr, w, h| {
                 let (initials, (r, g, b)) = {
                     let guard = ui.lock().expect("pill ui lock");
-                    (
-                        initials(&guard.caller),
-                        avatar_hue(&guard.caller),
-                    )
+                    (initials(&guard.caller), avatar_hue(&guard.caller))
                 };
                 if let Err(_e) = draw_avatar(cr, w as f64, h as f64, &initials, r, g, b) {
                     // Ignore drawing errors; avatar is decorative.
@@ -247,14 +239,16 @@ impl PillWindow {
 
         // Backend selection.
         let layer = match display_backend() {
-            Backend::Wayland => match load() {
-                Ok(lib) => Some(lib),
-                Err(e) => {
-                    log_warn!("{e}");
-                    log_warn!("falling back to desktop notifications only (no floating pill on Wayland)");
-                    None
+            Backend::Wayland => {
+                match load() {
+                    Ok(lib) => Some(lib),
+                    Err(e) => {
+                        log_warn!("{e}");
+                        log_warn!("falling back to desktop notifications only (no floating pill on Wayland)");
+                        None
+                    }
                 }
-            },
+            }
             Backend::X11 => None,
         };
         let overlay_dead = display_backend() == Backend::Wayland && layer.is_none();
@@ -264,7 +258,7 @@ impl PillWindow {
         let top_margin = config.top_margin;
 
         if let Some(lib) = layer {
-            let monitor = pick_monitor();
+            let monitor = pick_monitor_for(Some(&window));
             lib.apply(&window, monitor.as_ref(), top_margin, top_right);
         }
 
@@ -273,9 +267,8 @@ impl PillWindow {
         {
             let tx = cmd_tx.clone();
             answer_btn.connect_clicked(move |_| {
-                if let Some(path) = ui_click.lock().expect("pill ui lock").call_path.clone() {
-                    let _ = tx.send(Command::Answer { call_path: path });
-                }
+                let path = ui_click.lock().expect("pill ui lock").call_path.clone();
+                let _ = tx.send(Command::Answer { call_path: path });
             });
         }
         {
@@ -311,16 +304,13 @@ impl PillWindow {
             sub_label,
             incoming_buttons,
             active_buttons,
-            answer_btn,
-            decline_btn,
             mute_btn,
-            end_btn,
             layer,
             ui: ui_shared,
             timer_id,
             anim_id,
-            top_margin,
-            top_right,
+            top_margin: std::cell::Cell::new(top_margin),
+            top_right: std::cell::Cell::new(top_right),
         };
         win.set_mute_visual(MuteState::Off);
         win.incoming_buttons.set_visible(true);
@@ -352,20 +342,25 @@ impl PillWindow {
         self.stop_timers();
         self.window.set_opacity(0.0);
         if let Some(lib) = self.layer {
-            lib.apply(&self.window, pick_monitor().as_ref(), self.top_margin, self.top_right);
+            lib.apply(
+                &self.window,
+                pick_monitor_for(Some(&self.window)).as_ref(),
+                self.top_margin.get(),
+                self.top_right.get(),
+            );
             self.window.present();
             self.slide(lib);
         } else {
-            // X11: position via geometry on the monitor under the pointer.
-            let (x, y) = self.x11_position();
-            let _ = self.window.parse_geometry(&format!("{PILL_W}x{PILL_H}+{x}+{y}"));
+            // Plain X11 window: GTK4 forbids self-positioning, so this is a
+            // best-effort fallback (undecorated, non-focusable, WM-placed).
+            self.window.set_default_size(PILL_W, PILL_H);
             self.window.present();
             self.fade_x11();
         }
     }
 
     fn slide(&self, lib: &'static LayerShellLib) {
-        let target = self.top_margin;
+        let target = self.top_margin.get();
         let window = self.window.clone();
         let anim_slot = self.anim_id.clone();
         let start = Instant::now();
@@ -406,18 +401,6 @@ impl PillWindow {
         *self.anim_id.lock().expect("anim lock") = Some(id);
     }
 
-    fn x11_position(&self) -> (i32, i32) {
-        let Some(display) = gdk::Display::default() else { return (100, self.top_margin) };
-        let monitor = pick_monitor().unwrap_or_else(|| match display.monitor(0) {
-            Some(m) => m,
-            None => return (0, self.top_margin),
-        });
-        let geo = monitor.geometry();
-        let x = geo.x() + (geo.width() - PILL_W) / 2;
-        let y = geo.y() + self.top_margin;
-        (x.max(0), y.max(0))
-    }
-
     fn hide_window_animated(&self) {
         self.stop_timers();
         let window = self.window.clone();
@@ -447,7 +430,7 @@ impl PillWindow {
         let btn = &self.mute_btn;
         let icon = btn.child().and_then(|c| c.downcast::<Image>().ok());
         if let Some(icon) = icon {
-            icon.set_from_icon_name(Some(icon_name));
+            icon.set_icon_name(Some(icon_name));
         }
         btn.remove_css_class("muted");
         if matches!(state, MuteState::On) {
@@ -496,7 +479,11 @@ impl PillWindow {
                     self.hide_window_animated();
                 }
             }
-            UiDirective::ShowIncoming { call_path, caller, waiting } => {
+            UiDirective::ShowIncoming {
+                call_path,
+                caller,
+                waiting,
+            } => {
                 self.stop_timers();
                 {
                     let mut ui = self.ui.lock().expect("pill ui lock");
@@ -510,7 +497,14 @@ impl PillWindow {
                 }
                 self.incoming_buttons.set_visible(true);
                 self.active_buttons.set_visible(false);
-                self.set_texts(&caller, if waiting { "Call waiting" } else { "Incoming call" });
+                self.set_texts(
+                    &caller,
+                    if waiting {
+                        "Call waiting"
+                    } else {
+                        "Incoming call"
+                    },
+                );
                 self.show_window_animated();
             }
             UiDirective::ShowActive { call_path, caller } => {
@@ -586,10 +580,16 @@ impl PillWindow {
 
     /// Config changed: reposition.
     pub fn reposition(&self, config: &Config) {
-        self.top_margin = config.top_margin;
-        self.top_right = config.position == PillPosition::TopRight;
+        self.top_margin.set(config.top_margin);
+        self.top_right
+            .set(config.position == PillPosition::TopRight);
         if let Some(lib) = self.layer {
-            lib.apply(&self.window, pick_monitor().as_ref(), self.top_margin, self.top_right);
+            lib.apply(
+                &self.window,
+                pick_monitor_for(Some(&self.window)).as_ref(),
+                self.top_margin.get(),
+                self.top_right.get(),
+            );
         }
     }
 
@@ -600,6 +600,7 @@ impl PillWindow {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
 enum Backend {
     Wayland,
     X11,
@@ -622,19 +623,19 @@ fn display_backend() -> Backend {
     }
 }
 
-/// The monitor under the pointer (fallback: primary).
-fn pick_monitor() -> Option<gdk::Monitor> {
+/// The monitor a window should appear on: the window's own monitor when
+/// mapped, else the first monitor. (gdk4 has no global pointer position.)
+fn pick_monitor_for(window: Option<&gtk4::Window>) -> Option<gdk::Monitor> {
     let display = gdk::Display::default()?;
-    if let Some(seat) = display.default_seat() {
-        if let Some(pointer) = seat.pointer() {
-            if let Some((x, y)) = pointer.position() {
-                if let Some(m) = display.monitor_at_point(x as i32, y as i32) {
-                    return Some(m);
-                }
+    if let Some(w) = window {
+        if let Some(surface) = w.surface() {
+            if let Some(m) = display.monitor_at_surface(&surface) {
+                return Some(m);
             }
         }
     }
-    display.primary_monitor().or_else(|| display.monitor(0))
+    let list = display.monitors();
+    (0..list.n_items()).find_map(|i| list.item(i).and_then(|o| o.downcast::<gdk::Monitor>().ok()))
 }
 
 fn draw_avatar(
@@ -662,7 +663,11 @@ fn draw_avatar(
     }
 
     cr.set_source_rgba(1.0, 1.0, 1.0, 0.96);
-    cr.select_font_face("Sans", gtk4::cairo::FontSlant::Normal, gtk4::cairo::FontWeight::Bold);
+    cr.select_font_face(
+        "Sans",
+        gtk4::cairo::FontSlant::Normal,
+        gtk4::cairo::FontWeight::Bold,
+    );
     cr.set_font_size(radius * 0.75);
     let te = cr.text_extents(initials)?;
     cr.move_to(

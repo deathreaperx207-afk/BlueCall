@@ -17,7 +17,7 @@ use crate::zvalue::{normalize_mac, variant_props};
 use futures_lite::StreamExt;
 use std::collections::HashMap;
 use std::sync::Arc;
-use zbus::zvariant::Value;
+use zbus::zvariant::{OwnedValue, Value};
 use zbus::{Connection, Message, MessageStream};
 
 pub const PROPS_IFACE: &str = "org.freedesktop.DBus.Properties";
@@ -133,7 +133,9 @@ impl AudioSnapshot {
     }
 }
 
-fn parse_props_ifaces(ifaces: &HashMap<String, HashMap<String, Value>>) -> Option<HashMap<String, Value>> {
+fn parse_props_ifaces(
+    ifaces: &HashMap<String, HashMap<String, OwnedValue>>,
+) -> Option<HashMap<String, OwnedValue>> {
     for (iface, props) in ifaces {
         if iface.starts_with("org.freedesktop.DBus.Properties") {
             if let Some(v) = props.get("props") {
@@ -154,16 +156,24 @@ enum Obj {
     None,
 }
 
-fn parse_object(path: &str, props: &HashMap<String, Value>) -> Obj {
-    let node_name = props.get("node.name").and_then(crate::zvalue::as_string);
-    let media_class = props.get("media.class").and_then(crate::zvalue::as_string);
-    let device_alias = props.get("device.alias").and_then(crate::zvalue::as_string);
-    let device_name = props.get("device.name").and_then(crate::zvalue::as_string);
+fn parse_object(path: &str, props: &HashMap<String, OwnedValue>) -> Obj {
+    let node_name = props
+        .get("node.name")
+        .and_then(|v| crate::zvalue::as_string(v));
+    let media_class = props
+        .get("media.class")
+        .and_then(|v| crate::zvalue::as_string(v));
+    let device_alias = props
+        .get("device.alias")
+        .and_then(|v| crate::zvalue::as_string(v));
+    let device_name = props
+        .get("device.name")
+        .and_then(|v| crate::zvalue::as_string(v));
 
     if device_name.is_some() || (device_alias.is_some() && node_name.is_none()) {
         let mac = props
             .get("device.address")
-            .and_then(crate::zvalue::as_string)
+            .and_then(|v| crate::zvalue::as_string(v))
             .map(|s| normalize_mac(&s))
             .filter(|m| m.len() == 12);
         let is_bluez = device_name
@@ -183,9 +193,9 @@ fn parse_object(path: &str, props: &HashMap<String, Value>) -> Obj {
     if let Some(node_name) = node_name {
         let device_id = props
             .get("device.id")
-            .and_then(crate::zvalue::as_u32)
+            .and_then(|v| crate::zvalue::as_u32(v))
             .or_else(|| global_id_from_path(path));
-        let muted = props.get("mute").and_then(crate::zvalue::as_bool);
+        let muted = props.get("mute").and_then(|v| crate::zvalue::as_bool(v));
         return Obj::Node(PwNode {
             path: path.to_string(),
             node_name: Some(node_name.clone()),
@@ -199,7 +209,7 @@ fn parse_object(path: &str, props: &HashMap<String, Value>) -> Obj {
 }
 
 /// Update a snapshot from one managed object's props.
-pub fn apply_object(snap: &mut AudioSnapshot, path: &str, props: &HashMap<String, Value>) {
+pub fn apply_object(snap: &mut AudioSnapshot, path: &str, props: &HashMap<String, OwnedValue>) {
     match parse_object(path, props) {
         Obj::Device(d) => {
             snap.devices.insert(path.to_string(), d);
@@ -233,9 +243,7 @@ pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<AudioEv
     let push = |tx: &tokio::sync::mpsc::Sender<AudioEvent>, snap: AudioSnapshot| {
         let tx = tx.clone();
         async move {
-            let _ = tx
-                .send(AudioEvent::SnapshotChanged(Arc::new(snap)))
-                .await;
+            let _ = tx.send(AudioEvent::SnapshotChanged(Arc::new(snap))).await;
         }
     };
 
@@ -263,14 +271,14 @@ pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<AudioEv
             }
         };
 
-        let iface = msg.interface().map(|i| i.as_str().to_string());
-        let member = msg.member().map(|m| m.as_str().to_string());
-        let path = msg.path().map(|p| p.as_str().to_string());
-        let sender = msg.sender().map(|s| s.as_str().to_string());
+        let iface = msg.header().interface().map(|i| i.as_str().to_string());
+        let member = msg.header().member().map(|m| m.as_str().to_string());
+        let path = msg.header().path().map(|p| p.as_str().to_string());
+        let sender = msg.header().sender().map(|s| s.as_str().to_string());
 
         match (iface.as_deref(), member.as_deref()) {
             (Some("org.freedesktop.DBus"), Some("NameOwnerChanged")) => {
-                let Ok((name, _old, new)) = msg.body().deserialize::<(String, String, String)>().await
+                let Ok((name, _old, new)) = msg.body().deserialize::<(String, String, String)>()
                 else {
                     continue;
                 };
@@ -300,10 +308,9 @@ pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<AudioEv
                 // A PipeWire global's `props` dict changed (e.g. node mute).
                 // Body: (iface, changed-dict, invalidated-list); path in header.
                 let Some(obj_path) = path else { continue };
-                let Ok((_iface, changed, _inv)) = msg
-                    .body()
-                    .deserialize::<(String, HashMap<String, Value>, Vec<String>)>()
-                    .await
+                let Ok((_iface, changed, _inv)) =
+                    msg.body()
+                        .deserialize::<(String, HashMap<String, OwnedValue>, Vec<String>)>()
                 else {
                     continue;
                 };
@@ -334,7 +341,8 @@ fn sender_is(owner: &Option<String>, sender: &Option<String>) -> bool {
 /// Set a node's `mute` prop via org.freedesktop.DBus.Properties.Set, then
 /// read it back to verify. Returns the *actual* state after the operation.
 pub async fn set_node_mute(conn: &Connection, node_path: &str, mute: bool) -> Result<bool, String> {
-    let dict: HashMap<String, Value> = HashMap::from([("mute".to_string(), Value::new(mute))]);
+    let dict: HashMap<String, Value<'static>> =
+        HashMap::from([("mute".to_string(), Value::new(mute))]);
     conn.call_method(
         Some(crate::PW_BUS),
         node_path,
@@ -362,8 +370,10 @@ pub async fn node_mute_state(conn: &Connection, node_path: &str) -> Option<bool>
         )
         .await
         .ok()?;
-    let value = reply.body().deserialize::<Value>().await.ok()?;
-    variant_props(&value).get("mute").and_then(crate::zvalue::as_bool)
+    let value = reply.body().deserialize::<OwnedValue>().ok()?;
+    variant_props(&value)
+        .get("mute")
+        .and_then(|v| crate::zvalue::as_bool(v))
 }
 
 #[cfg(test)]
@@ -380,7 +390,10 @@ mod tests {
             mac_from_node_name("bluez_output.40_9f_38_aa_bb_cc.1"),
             Some("409f38aabbcc".to_string())
         );
-        assert_eq!(mac_from_node_name("alsa_input.pci-0000_00_1f.3.analog-stereo"), None);
+        assert_eq!(
+            mac_from_node_name("alsa_input.pci-0000_00_1f.3.analog-stereo"),
+            None
+        );
         assert_eq!(mac_from_node_name("bluez_input.1.2"), None);
     }
 

@@ -54,7 +54,10 @@ async fn async_main() {
     println!("  end                    end current call");
     println!("  restart                restart telephony service");
     println!("  quit");
-    println!("Bus address: {}", std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap_or_default());
+    println!(
+        "Bus address: {}",
+        std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap_or_default()
+    );
 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     std::thread::spawn(move || {
@@ -76,7 +79,7 @@ async fn async_main() {
         let line = line.trim().to_string();
         let mut parts = line.splitn(3, ' ');
         match (parts.next(), parts.next(), parts.next()) {
-            ("call", name, number) => {
+            (Some("call"), name, number) => {
                 let number = number.unwrap_or("+15551234567");
                 let name = match name {
                     Some(n) if !n.is_empty() && n != "-" => Some(n),
@@ -87,7 +90,7 @@ async fn async_main() {
                 println!("incoming call: {path} ({name:?} {number})");
                 current_call = Some(path);
             }
-            ("answer", None, None) => {
+            (Some("answer"), None, None) => {
                 if let Some(path) = &current_call {
                     telephony.set_state(path, "active").await;
                     println!("call active: {path}");
@@ -95,7 +98,7 @@ async fn async_main() {
                     println!("no call");
                 }
             }
-            ("end", None, None) => {
+            (Some("end"), None, None) => {
                 if let Some(path) = current_call.clone() {
                     telephony.set_state(&path, "disconnected").await;
                     tokio::time::sleep(std::time::Duration::from_millis(350)).await;
@@ -105,15 +108,15 @@ async fn async_main() {
                     println!("no call");
                 }
             }
-            ("restart", None, None) => {
+            (Some("restart"), None, None) => {
                 let _ = telephony.restart_service().await;
                 println!("telephony service restarted");
             }
-            ("quit", None, None) | (Some("q"), None, None) => {
+            (Some("quit"), None, None) | (Some("q"), None, None) => {
                 println!("bye");
                 std::process::exit(0);
             }
-            ("", None, None) => {}
+            (Some(""), None, None) => {}
             other => println!("unknown command: {other:?}"),
         }
     }

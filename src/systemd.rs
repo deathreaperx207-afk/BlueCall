@@ -69,7 +69,7 @@ async fn call_unit_method(
     conn: &Connection,
     member: &str,
     body: &(impl zbus::zvariant::DynamicType + serde::ser::Serialize),
-) -> Result<zbus::Reply, String> {
+) -> Result<zbus::Message, String> {
     let Some(dest) = user_manager() else {
         return Err("no user manager".into());
     };
@@ -169,7 +169,7 @@ pub async fn unit_status_for(conn: &Connection, unit: &str) -> String {
         Ok(r) => r,
         Err(_) => return "systemd user manager unreachable".to_string(),
     };
-    let unit_path: zbus::zvariant::OwnedObjectPath = match reply.body().deserialize().await {
+    let unit_path: zbus::zvariant::OwnedObjectPath = match reply.body().deserialize() {
         Ok(p) => p,
         Err(_) => return "unit not loaded".to_string(),
     };
@@ -189,7 +189,6 @@ pub async fn unit_status_for(conn: &Connection, unit: &str) -> String {
         Ok(r) => r
             .body()
             .deserialize::<zbus::zvariant::Value>()
-            .await
             .ok()
             .and_then(|v| crate::zvalue::as_string(&v))
             .unwrap_or_else(|| "unknown".to_string()),
