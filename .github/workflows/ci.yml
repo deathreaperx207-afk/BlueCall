@@ -21,8 +21,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.85.0
-      - name: Generate lockfile
-        run: cargo generate-lockfile
+        with:
+          components: rustfmt, clippy
+      - name: Generate lockfile and fetch all crates
+        run: |
+          cargo generate-lockfile
+          cargo fetch --locked
       - name: Commit Cargo.lock
         run: |
           git config user.name "bluecall-ci"
