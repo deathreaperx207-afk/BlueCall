@@ -1,0 +1,65 @@
+name: Qt 6 migration build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-build:
+    name: Ubuntu 24.04 · Qt 6.8 · Rust 1.93
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential clang cmake ninja-build pkg-config python3 \
+            libpipewire-0.3-dev
+
+      - name: Install Qt 6 SDK
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.8.3
+          host: linux
+          target: desktop
+          arch: gcc_64
+          modules: qtdeclarative qtshadertools
+          cache: true
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.93.0
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: qt6/backend -> target
+
+      - name: Configure
+        run: cmake -S qt6 -B qt6/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build Qt application and Rust backend
+        run: cmake --build qt6/build --parallel 2
+
+      - name: Run backend and source regression tests
+        run: ctest --test-dir qt6/build --output-on-failure
+
+      - name: Smoke-test command-line startup
+        run: |
+          qt6/build/bluecall-qt --version
+          qt6/build/bluecall-qt --help
+
+      - name: Upload Linux build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bluecall-qt-linux-x86_64
+          path: qt6/build/bluecall-qt
+          if-no-files-found: error
+          retention-days: 7

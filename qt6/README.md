@@ -1,12 +1,12 @@
 # BlueCall Qt Quick migration preview
 
-This directory is the first Qt 6/QML migration scaffold, **not a working replacement dialer yet**. Call actions are intentionally disabled and no services, contacts or callers are simulated. Keep using the original GTK/Rust app at `../reference/gtk4-rust/` for real calls.
+This directory is an in-progress Qt 6/QML migration. It now connects the QML controller to the preserved Rust call-state and Bluetooth/HFP/PipeWire/PBAP actors through an in-process static-library bridge; it does not simulate devices, callers, contacts or call state. The bridge and Qt application have not yet been built or acceptance-tested, and tray, full settings parity, KDE Wayland layer-shell, and several desktop integrations remain incomplete. Keep the original GTK/Rust app at `../reference/gtk4-rust/` installed until the migration passes the acceptance suite.
 
 See [`QT6_MIGRATION_NOTES.md`](QT6_MIGRATION_NOTES.md) for architecture, known limitations, test status and the backend reuse map.
 
-## Build UI scaffold (Fedora)
+## Build the migration preview (Fedora)
 
-Install Qt 6.5+ development packages and CMake (`qt6-qtbase-devel`, `qt6-qtdeclarative-devel`, `qt6-qtquickcontrols2-devel`, `cmake`, `gcc-c++`), then:
+Install Qt 6.5+, Rust/Cargo 1.93+, PipeWire 1.4+ development packages, and CMake (`qt6-qtbase-devel`, `qt6-qtdeclarative-devel`, `qt6-qtquickcontrols2-devel`, `pipewire-devel`, `cargo`, `rust`, `clang`, `cmake`, `gcc-c++`), then:
 
 ```sh
 cmake -S qt6 -B qt6/build -DCMAKE_BUILD_TYPE=Release
@@ -14,9 +14,11 @@ cmake --build qt6/build --parallel
 ctest --test-dir qt6/build --output-on-failure
 ```
 
-The Rust backend crate at `backend/` points at the original non-GTK Rust modules. It has not yet been connected to this UI. Build and bridge testing are still required before the RPM can be considered a usable application.
+The Rust backend crate at `backend/` compiles the preserved non-GTK actors into an in-process static library with a small typed-command/snapshot C ABI. Build and bridge testing are still required before the RPM can be considered a usable application. Single-instance control, CLI remote commands, a native tray menu, background startup and an XDG autostart setting are present in source, but remain unbuilt and untested.
 
-The current RPM recipe is explicitly a **UI preview** package:
+When an instance is running, the partial CLI surface is `bluecall-qt --toggle-dialer`, `--show-dialer [keypad|recents|contacts|settings]`, `--settings`, `--quit`, and `--version`. `--diagnose` is not ported yet. A KDE StatusNotifier tray icon provides Open, Settings, Start on login, and Quit actions. These paths are source-implemented but still untested here.
+
+The current RPM recipe is explicitly a **migration preview** package:
 
 ```sh
 qt6/packaging/rpm/build-rpm.sh

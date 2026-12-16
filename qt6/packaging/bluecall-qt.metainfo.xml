@@ -6,7 +6,7 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <description>
-    <p>A non-functional Qt Quick UI migration preview. It does not connect to Bluetooth or place calls. Keep the GTK BlueCall application installed for real telephony.</p>
+    <p>A Qt Quick migration preview that reuses BlueCall's Rust Bluetooth, HFP, PipeWire and phonebook actors. Feature parity and KDE compositor behavior remain under development and have not yet passed the acceptance tests. Keep the GTK BlueCall application installed until the migration is validated.</p>
   </description>
   <launchable type="desktop-id">bluecall-qt.desktop</launchable>
   <url type="vcs-browser">https://github.com/deathreaperx207-afk/BlueCall</url>

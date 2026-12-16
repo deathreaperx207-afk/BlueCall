@@ -95,13 +95,13 @@ Window {
                 spacing: 20
                 RoundAction {
                     text: callWindow.controller.muted ? "⊘" : "◖"
-                    enabled: callWindow.controller.backendReady
+                    enabled: callWindow.controller.backendReady && callWindow.controller.muteAvailable
                     onClicked: callWindow.controller.setMuted(!callWindow.controller.muted)
                     Accessible.name: "Mute microphone"
                 }
                 RoundAction {
                     text: callWindow.controller.audioOnPhone ? "▣" : "⌁"
-                    enabled: callWindow.controller.backendReady
+                    enabled: callWindow.controller.backendReady && callWindow.controller.transferAvailable
                     onClicked: callWindow.controller.transferAudio()
                     Accessible.name: "Transfer audio"
                 }

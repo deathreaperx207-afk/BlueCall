@@ -18,33 +18,44 @@ Item {
                 Layout.fillWidth: true
                 spacing: 3
                 Label { text: "Selected phone"; color: "#eeeeee"; font.pixelSize: 13 }
-                Label { text: "No Bluetooth service connected"; color: "#808080"; font.pixelSize: 11 }
+                Label { text: bluecall.selectedPhone; color: "#808080"; font.pixelSize: 11 }
             }
             Label { text: "Status"; color: "#858585"; font.pixelSize: 11 }
             Repeater {
-                model: ["Bluetooth", "HFP", "PBAP", "Telephony", "Call audio"]
+                model: bluecall.statusRows
                 delegate: RowLayout {
-                    required property string modelData
+                    required property var modelData
                     Layout.fillWidth: true
-                    Label { Layout.fillWidth: true; text: modelData; color: "#dedede"; font.pixelSize: 12 }
-                    Label { text: "Unavailable"; color: "#777777"; font.pixelSize: 11 }
+                    Label { Layout.fillWidth: true; text: modelData.name; color: "#dedede"; font.pixelSize: 12 }
+                    Label { text: modelData.value; color: "#888888"; font.pixelSize: 11 }
                 }
             }
             Label { text: "Floating call controller"; color: "#858585"; font.pixelSize: 11; Layout.topMargin: 4 }
-            Label {
-                Layout.fillWidth: true
-                text: "A non-blocking, call-scoped surface is planned. It is hidden unless a real backend call is active."
-                color: "#b5b5b5"
-                font.pixelSize: 11
-                wrapMode: Text.Wrap
-            }
-            Label { text: "Backend"; color: "#858585"; font.pixelSize: 11; Layout.topMargin: 4 }
-            Label {
-                Layout.fillWidth: true
-                text: "The imported Rust GTK project remains authoritative and unchanged. Qt currently presents the migrated screen structure only; no telephony actions are simulated."
-                color: "#9c9c9c"
-                font.pixelSize: 11
-                wrapMode: Text.Wrap
+            Repeater {
+                model: [
+                    { key: "floating_enabled", title: "Show for calls", detail: "The call pill appears for incoming and active calls" },
+                    { key: "collapse_on_outside_click", title: "Collapse outside", detail: "Collapse the expanded card when another area is activated" },
+                    { key: "persist_cache", title: "Keep phonebook cache", detail: "Store synchronized contacts and call history locally" },
+                    { key: "match_callers_to_contacts", title: "Match callers", detail: "Resolve caller names from synchronized contacts" },
+                    { key: "manage_audio_routing", title: "Manage call audio", detail: "Create missing PipeWire call-audio links" },
+                    { key: "animations", title: "Animations", detail: "Use subtle interface transitions" },
+                    { key: "start_on_login", title: "Start on login", detail: "Launch BlueCall when you sign in" }
+                ]
+                delegate: RowLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    spacing: 10
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        Label { text: modelData.title; color: "#e3e3e3"; font.pixelSize: 12 }
+                        Label { Layout.fillWidth: true; text: modelData.detail; color: "#7d7d7d"; font.pixelSize: 10; wrapMode: Text.Wrap }
+                    }
+                    Switch {
+                        checked: Boolean(bluecall.settings[modelData.key])
+                        onToggled: bluecall.setBooleanSetting(modelData.key, checked)
+                    }
+                }
             }
         }
     }

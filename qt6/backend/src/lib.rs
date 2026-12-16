@@ -12,6 +12,8 @@ pub mod bluetooth;
 pub mod bus;
 #[path = "../../../reference/gtk4-rust/src/config.rs"]
 pub mod config;
+#[path = "../../../reference/gtk4-rust/src/control.rs"]
+pub mod control;
 #[path = "../../../reference/gtk4-rust/src/contacts/mod.rs"]
 pub mod contacts;
 #[path = "../../../reference/gtk4-rust/src/control.rs"]
@@ -32,3 +34,9 @@ pub mod power;
 pub mod recents;
 #[path = "../../../reference/gtk4-rust/src/telephony/mod.rs"]
 pub mod telephony;
+#[path = "../../../reference/gtk4-rust/src/logging.rs"]
+pub mod logging;
+
+pub mod autostart;
+pub mod ffi;
+pub mod runtime;

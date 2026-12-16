@@ -9,14 +9,16 @@ ApplicationWindow {
     height: 650
     minimumWidth: 348
     minimumHeight: 600
-    visible: true
+    visible: bluecall.dialerVisible
     title: "BlueCall"
     color: "#000000"
 
-    property string currentPage: "keypad"
+    property string currentPage: bluecall.currentTab
     property string query: ""
     property string toastText: ""
 
+    Component.onCompleted: if (!bluecallBackground) bluecall.setTab(root.currentPage)
+    onCurrentPageChanged: { root.show(); root.raise() }
     Connections {
         target: bluecall
         function onActionRejected(reason) {
@@ -47,14 +49,14 @@ ApplicationWindow {
                 }
                 ToolButton {
                     text: "☷"; font.pixelSize: 20; implicitWidth: 40; implicitHeight: 40
-                    onClicked: root.currentPage = "settings"
+                    onClicked: bluecall.setTab("settings")
                     Accessible.name: "Settings"
                     background: Rectangle { color: parent.down ? "#202020" : "transparent"; radius: 20 }
                     contentItem: Text { text: parent.text; color: "#aaaaaa"; font: parent.font; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
                 ToolButton {
                     text: "×"; font.pixelSize: 24; implicitWidth: 36; implicitHeight: 40
-                    onClicked: root.close()
+                    onClicked: bluecall.hideDialer()
                     Accessible.name: "Close"
                     background: Rectangle { color: parent.down ? "#202020" : "transparent"; radius: 20 }
                     contentItem: Text { text: parent.text; color: "#aaaaaa"; font: parent.font; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
@@ -91,7 +93,7 @@ ApplicationWindow {
             Layout.fillWidth: true
             Layout.preferredHeight: 66
             activePage: root.currentPage === "settings" ? "keypad" : root.currentPage
-            onSelected: function(page) { root.currentPage = page }
+            onSelected: function(page) { bluecall.setTab(page) }
         }
     }
 

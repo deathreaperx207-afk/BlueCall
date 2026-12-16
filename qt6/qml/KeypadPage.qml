@@ -6,7 +6,8 @@ import BlueCall
 Item {
     id: page
     property string number: ""
-    property var suggestionRows: []
+    property var suggestionRows: bluecall.suggestions
+    onNumberChanged: bluecall.setDialerInput(number)
 
     ColumnLayout {
         anchors.fill: parent
@@ -127,11 +128,11 @@ Item {
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: 56
             Layout.preferredHeight: 56
-            text: "♧"
+            text: "☎"
             surface: "#08bd85"
             pressedSurface: "#069c70"
             foreground: "#ffffff"
-            enabled: bluecall.backendReady && page.number.length > 0
+            enabled: bluecall.callReady && page.number.length > 0
             Accessible.name: "Place call"
             onClicked: bluecall.dial(page.number)
         }

@@ -9,7 +9,7 @@ Window {
     signal settingsRequested()
     width: 312
     height: 72
-    visible: controller.backendReady && controller.callActive && !expanded
+    visible: controller.backendReady && controller.floatingSupported && controller.callActive && !expanded
     color: "transparent"
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     x: Screen.width - width - 22
@@ -51,7 +51,7 @@ Window {
                 width: 126
                 spacing: 4
                 Text { width: parent.width; text: capsule.controller.callerName || capsule.controller.callerNumber; color: "#f1f1f1"; font.pixelSize: 13; elide: Text.ElideRight }
-                Text { text: capsule.controller.incomingCall ? "Incoming call" : "Connected · " + capsule.controller.callDuration; color: "#929292"; font.pixelSize: 10 }
+                Text { text: capsule.controller.incomingCall ? "Incoming call" : (capsule.controller.callPhase === "dialing" ? "Calling…" : "Connected · " + capsule.controller.callDuration); color: "#929292"; font.pixelSize: 10 }
             }
             ToolButton {
                 anchors.verticalCenter: parent.verticalCenter
@@ -61,7 +61,7 @@ Window {
                 enabled: capsule.controller.backendReady
                 onClicked: {
                     if (capsule.controller.incomingCall) capsule.controller.answer()
-                    else { capsule.expanded = true; card.visible = true }
+                    else { capsule.expanded = true; card.visible = true; capsule.controller.setCallExpanded(true) }
                 }
                 contentItem: Text { text: parent.text; color: "#ffffff"; font.pixelSize: 18; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 background: Rectangle { color: capsule.controller.incomingCall ? (parent.down ? "#07966d" : "#08bd85") : (parent.down ? "#222222" : "transparent"); radius: 18 }
@@ -83,7 +83,7 @@ Window {
         id: card
         controller: capsule.controller
         visible: false
-        onClosed: { capsule.expanded = false; card.visible = false }
+        onClosed: { capsule.expanded = false; card.visible = false; capsule.controller.setCallExpanded(false) }
         onSettingsRequested: capsule.settingsRequested()
     }
 }
