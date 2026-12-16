@@ -148,3 +148,36 @@ jobs:
           path: qt6/build/bluecall-qt
           if-no-files-found: error
           retention-days: 7
+
+  fedora-rpm:
+    name: Fedora 45 RPM
+    needs: linux-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Build the RPM in Fedora
+        run: |
+          docker run --rm -i -v "${GITHUB_WORKSPACE}:/workspace" -w /workspace fedora:45 bash -euxo pipefail <<'FEDORA'
+          dnf -y install cmake gcc-c++ clang pkgconf-pkg-config pipewire-devel qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtquickcontrols2-devel cargo rust rpm-build python3
+          rustc --version
+          cargo --version
+          pkg-config --modversion libpipewire-0.3
+          build_uid="$(stat -c '%u' /workspace)"
+          useradd --create-home --uid "$build_uid" builder
+          chown -R builder:builder /workspace
+          su - builder -c 'cd /workspace/qt6/backend && cargo metadata --format-version 1 > /dev/null'
+          su - builder -c 'cd /workspace && ./qt6/packaging/rpm/build-rpm.sh'
+          FEDORA
+
+      - name: Upload Fedora RPMs
+        uses: actions/upload-artifact@v4
+        with:
+          name: bluecall-qt-fedora-rpm
+          path: |
+            qt6/dist/RPMS/**/*.rpm
+            qt6/dist/SRPMS/**/*.src.rpm
+          if-no-files-found: error
+          retention-days: 7
