@@ -143,10 +143,16 @@ int main(int argc, char *argv[]) {
     });
 
     QQmlApplicationEngine engine;
+    QObject::connect(&engine, &QQmlApplicationEngine::warnings, &app,
+                     [](const QList<QQmlError> &warnings) {
+        for (const QQmlError &warning : warnings)
+            qCritical().noquote() << "BlueCall QML:" << warning.toString();
+    });
     engine.rootContext()->setContextProperty(QStringLiteral("bluecall"), &controller);
     engine.rootContext()->setContextProperty(QStringLiteral("bluecallBackground"), background);
     QObject::connect(&controller, &AppController::actionRejected, &app,
                      [](const QString &reason) { qWarning().noquote() << "BlueCall:" << reason; });
+    qInfo() << "BlueCall: loading QML module BlueCall.Main";
     engine.loadFromModule(QStringLiteral("BlueCall"), QStringLiteral("Main"));
     const auto rootObjectCount = engine.rootObjects().size();
     qInfo() << "BlueCall: loaded QML root object count:" << rootObjectCount;
