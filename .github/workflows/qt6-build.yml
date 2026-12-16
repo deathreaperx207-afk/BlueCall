@@ -32,7 +32,18 @@ jobs:
       - name: Configure
         run: cmake -S qt6 -B build/qt6 -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build
-        run: cmake --build build/qt6 --verbose
+        shell: bash
+        run: |
+          set +e
+          cmake --build build/qt6 --verbose >build-output.txt 2>&1
+          result=$?
+          cat build-output.txt
+          if [ "$result" -ne 0 ]; then
+            while IFS= read -r line; do
+              echo "::error::$line"
+            done < build-output.txt
+          fi
+          exit "$result"
       - name: Source-level layout regression checks
         run: python3 -m unittest discover -s qt6/tests -v
       - name: Load QML offscreen
