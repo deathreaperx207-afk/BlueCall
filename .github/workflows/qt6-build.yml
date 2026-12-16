@@ -49,6 +49,15 @@ jobs:
             }
           done
 
+      - name: Build ICU 73 runtime for Qt SDK tools
+        run: |
+          git clone --depth 1 --branch release-73-2 https://github.com/unicode-org/icu.git "$RUNNER_TEMP/icu-src"
+          cd "$RUNNER_TEMP/icu-src/icu4c/source"
+          ./runConfigureICU Linux --prefix="$RUNNER_TEMP/icu73"
+          make --jobs=2
+          make install
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/icu73/lib:$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@1.93.0
 
