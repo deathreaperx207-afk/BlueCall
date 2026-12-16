@@ -8,12 +8,24 @@ use std::collections::HashMap;
 use zbus::zvariant::{OwnedValue, Type, Value};
 
 /// Turn a `Value` that contains an `a{sv}` into a plain owned map.
+///
+/// Real PipeWire types the `props` property as `v` (a variant holding the
+/// dict), so nested variants (`Value::Value`) are unwrapped first.
 pub fn variant_props(v: &Value) -> HashMap<String, OwnedValue> {
     let mut out = HashMap::new();
-    if let Value::Dict(d) = v {
+    let mut cur = v;
+    while let Value::Value(inner) = cur {
+        cur = inner;
+    }
+    if let Value::Dict(d) = cur {
         for (k, val) in d.iter() {
             let Some(key) = str_from(k) else { continue };
-            if let Ok(owned) = OwnedValue::try_from(val) {
+            // Dict entries in a{sv} are themselves variants.
+            let mut v = val;
+            while let Value::Value(inner) = v {
+                v = inner;
+            }
+            if let Ok(owned) = OwnedValue::try_from(v) {
                 out.insert(key, owned);
             }
         }

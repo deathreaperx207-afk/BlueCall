@@ -6,7 +6,7 @@ use crate::events::NotifyEvent;
 use futures_lite::StreamExt;
 use std::collections::HashMap;
 use zbus::zvariant::Value;
-use zbus::{Connection, Message, MessageStream};
+use zbus::{Connection, MatchRule, Message, MessageStream};
 
 pub const SERVICE: &str = "org.freedesktop.Notifications";
 pub const PATH: &str = "/org/freedesktop/Notifications";
@@ -108,23 +108,40 @@ pub async fn notify_simple(conn: &Connection, summary: &str, body: &str) -> Resu
 
 /// Listen for ActionInvoked / NotificationClosed forever.
 pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<NotifyEvent>) {
-    let mut stream = MessageStream::from(conn.clone());
+    // Signals arrive only with a bus match rule (ActionInvoked/Closed come
+    // from the notification daemon's connection). The rule must not pin the
+    // sender by well-known name: the daemon resolves it to the owner's unique
+    // name at AddMatch time, so the rule would go deaf after a daemon restart.
+    let rule = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface(IFACE)
+        .expect("static rule")
+        .build();
+    let mut stream = match MessageStream::for_match_rule(rule, &conn, Some(64)).await {
+        Ok(s) => s,
+        Err(e) => {
+            log_warn!("notify: cannot register match rule ({e}); watcher exiting");
+            return;
+        }
+    };
     loop {
-        let item = match stream.next().await {
-            Some(i) => i,
-            None => return,
-        };
+        let item = stream.next().await;
         let msg: Message = match item {
-            Ok(m) => m,
-            Err(e) => {
+            Some(Ok(m)) => m,
+            Some(Err(e)) => {
                 log_debug!("notify: stream error: {e}");
                 return;
             }
+            None => return,
         };
         let iface = msg.header().interface().map(|i| i.as_str().to_string());
         let member = msg.header().member().map(|m| m.as_str().to_string());
         let sender = msg.header().sender().map(|s| s.as_str().to_string());
-        if sender != Some(SERVICE.to_string()) {
+        // Signal headers carry the sender's unique name; compare against the
+        // daemon's current owner (re-resolved per signal, so a restart is
+        // picked up without extra state).
+        let owner = crate::telephony::get_name_owner(&conn, SERVICE).await;
+        if sender.is_none() || sender != owner {
             continue;
         }
         match (iface.as_deref(), member.as_deref()) {

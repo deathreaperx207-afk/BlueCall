@@ -629,6 +629,7 @@ impl Orchestrator {
     }
 
     async fn do_call_action(&mut self, call_path: &str, method: &str) {
+        log_debug!("orchestrator: {method} requested on {call_path}");
         match crate::telephony::call_method_on_call(&self.conn, call_path, method).await {
             Ok(()) => log_debug!("called {method} on call"),
             Err(e) => log_warn!("{method} on call failed: {e}"),

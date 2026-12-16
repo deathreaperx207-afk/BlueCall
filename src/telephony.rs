@@ -17,7 +17,7 @@ use futures_lite::StreamExt;
 use std::collections::HashMap;
 use std::sync::Arc;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
-use zbus::{Connection, Message, MessageStream};
+use zbus::{Connection, MatchRule, Message, MessageStream};
 
 pub const IF_MANAGER: &str = "org.pipewire.Telephony.Manager";
 pub const IF_AG: &str = "org.pipewire.Telephony.AudioGateway";
@@ -153,21 +153,80 @@ pub async fn run_watcher(conn: Connection, tx: async_channel_like::Tx) {
     // Initial resync.
     sync_service_state(&conn, &tx, &owner).await;
 
-    let mut stream = MessageStream::from(conn.clone());
+    // The bus only delivers broadcast signals to connections with matching
+    // AddMatch rules; MessageStream::from() alone never sees any.
+    //
+    // NOTE: match rules must NOT pin the sender by well-known name: the daemon
+    // resolves a well-known sender to the owner's unique name when the rule is
+    // added, so a rule like sender='org.pipewire.Telephony' goes deaf the
+    // moment the service restarts under a new unique name. Match on the signal
+    // interface instead and drop foreign senders in code (`sender_matches`).
+    // The path constraint keeps the rule distinct from the other watchers'
+    // ObjectManager/Properties rules (zbus keys its dispatch channels by rule
+    // string, so identical rules would silently replace each other).
+    let mgr_rule = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.DBus.ObjectManager")
+        .expect("static rule")
+        .path(crate::TELEPHONY_PATH)
+        .expect("static rule")
+        .build();
+    let props_rule = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.DBus.Properties")
+        .expect("static rule")
+        .path_namespace(crate::TELEPHONY_PATH)
+        .expect("static rule")
+        .build();
+    let owner_rule = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender("org.freedesktop.DBus")
+        .expect("static rule")
+        .interface("org.freedesktop.DBus")
+        .expect("static rule")
+        .member("NameOwnerChanged")
+        .expect("static rule")
+        .add_arg(crate::TELEPHONY_BUS)
+        .expect("static rule")
+        .build();
+    let mut mgr_stream = match MessageStream::for_match_rule(mgr_rule, &conn, Some(256)).await {
+        Ok(s) => s,
+        Err(e) => {
+            log_warn!("telephony: cannot register ObjectManager match rule ({e}); watcher exiting");
+            return;
+        }
+    };
+    let mut props_stream = match MessageStream::for_match_rule(props_rule, &conn, Some(256)).await {
+        Ok(s) => s,
+        Err(e) => {
+            log_warn!("telephony: cannot register Properties match rule ({e}); watcher exiting");
+            return;
+        }
+    };
+    let mut owner_stream = match MessageStream::for_match_rule(owner_rule, &conn, Some(32)).await {
+        Ok(s) => s,
+        Err(e) => {
+            log_warn!("telephony: cannot register name-owner match rule ({e}); watcher exiting");
+            return;
+        }
+    };
     loop {
-        let item = match stream.next().await {
-            Some(i) => i,
-            None => {
-                log_warn!("telephony: message stream ended");
-                return;
-            }
+        use futures_lite::StreamExt;
+        let item = tokio::select! {
+            item = mgr_stream.next() => item,
+            item = props_stream.next() => item,
+            item = owner_stream.next() => item,
         };
         let msg: Message = match item {
-            Ok(m) => m,
-            Err(e) => {
+            Some(Ok(m)) => m,
+            Some(Err(e)) => {
                 log_debug!("telephony: stream error: {e}");
                 // Connection-level failures will be handled by the reconnect
                 // logic in the orchestrator; end this task.
+                return;
+            }
+            None => {
+                log_warn!("telephony: message stream ended");
                 return;
             }
         };
@@ -229,7 +288,7 @@ pub async fn run_watcher(conn: Connection, tx: async_channel_like::Tx) {
                 }
             }
             (Some("org.freedesktop.DBus.Properties"), Some("PropertiesChanged")) => {
-                if !sender_matches(&owner, &sender) {
+                if !sender_matches(&owner, &sender) || !path_relevant(path.as_deref()) {
                     continue;
                 }
                 let Ok((iface, changed, _invalidated)) =

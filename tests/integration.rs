@@ -27,6 +27,7 @@ fn have_dbus_run_session() -> bool {
 
 #[test]
 fn telephony_end_to_end() {
+    bluecall_lib::set_verbose(std::env::var("BLUECALL_VERBOSE").as_deref() == Ok("1"));
     if std::env::var("BLUECALL_DBUS_INNER").is_err() {
         if !have_dbus_run_session() {
             eprintln!("SKIP: dbus-run-session not available");
@@ -53,11 +54,15 @@ fn telephony_end_to_end() {
         .build()
         .expect("runtime");
     rt.block_on(async {
+        let t0 = std::time::Instant::now();
         let conn = zbus::Connection::session().await.expect("bus");
+        eprintln!("[timing] session conn: {:?}", t0.elapsed());
 
         let shared = SimShared::new();
         let telephony = TelephonySim::start(conn.clone(), shared.clone()).await;
+        eprintln!("[timing] telephony sim: {:?}", t0.elapsed());
         let _audio = PipeWireSim::start(conn.clone(), shared.clone()).await;
+        eprintln!("[timing] pipewire sim: {:?}", t0.elapsed());
 
         // Event collector.
         let (ev_tx, mut ev_rx) = mpsc::unbounded_channel::<AppEvent>();
@@ -69,14 +74,21 @@ fn telephony_end_to_end() {
         let (orch, internal_rx) =
             Orchestrator::new(conn.clone(), None, Config::default(), sink, None).await;
 
+        eprintln!("[timing] orchestrator: {:?}", t0.elapsed());
         let (tel_tx, tel_rx) = mpsc::channel::<TelephonyEvent>(64);
-        let (_blz_tx, blz_rx) = mpsc::channel::<bluecall_lib::events::BluezEvent>(8);
-        let (_aud_tx, aud_rx) = mpsc::channel::<bluecall_lib::events::AudioEvent>(8);
-        let (_ntf_tx, ntf_rx) = mpsc::channel::<bluecall_lib::events::NotifyEvent>(8);
+        let (blz_tx, blz_rx) = mpsc::channel::<bluecall_lib::events::BluezEvent>(8);
+        let (aud_tx, aud_rx) = mpsc::channel::<bluecall_lib::events::AudioEvent>(8);
+        let (ntf_tx, ntf_rx) = mpsc::channel::<bluecall_lib::events::NotifyEvent>(8);
         let (_menu_tx, menu_rx) =
             mpsc::unbounded_channel::<bluecall_lib::tray::dbusmenu::MenuEvent>();
 
         tokio::spawn(bluecall_lib::telephony::run_watcher(conn.clone(), tel_tx));
+        tokio::spawn(bluecall_lib::pipewire_audio::run_watcher(
+            conn.clone(),
+            aud_tx,
+        ));
+        tokio::spawn(bluecall_lib::bluez::run_watcher(conn.clone(), blz_tx));
+        tokio::spawn(bluecall_lib::notify::run_watcher(conn.clone(), ntf_tx));
 
         let ch = Channels {
             telephony_rx: tel_rx,

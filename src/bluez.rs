@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use zbus::zvariant::{OwnedValue, Value};
-use zbus::{Connection, Message, MessageStream};
+use zbus::{Connection, MatchRule, Message, MessageStream};
 
 #[derive(Debug, Clone, Default)]
 pub struct BluezSnapshot {
@@ -115,23 +115,79 @@ pub async fn snapshot_now(conn: &Connection) -> BluezSnapshot {
 }
 
 /// Long-running BlueZ watcher.
+///
+/// NOTE: match rules must not pin the sender by well-known name (the daemon
+/// resolves it to the owner's unique name at AddMatch time, so the rule goes
+/// deaf after a BlueZ restart), and signal headers carry unique names, not
+/// well-known ones. Match on the signal interface instead and compare the
+/// sender against a live-tracked owner.
 pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<BluezEvent>) {
-    let mut stream = MessageStream::from(conn.clone());
+    let mut owner = crate::telephony::get_name_owner(&conn, crate::BLUEZ_BUS).await;
+
+    let mgr_rule = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.DBus.ObjectManager")
+        .expect("static rule")
+        .path_namespace("/org/bluez")
+        .expect("static rule")
+        .build();
+    let props_rule = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.DBus.Properties")
+        .expect("static rule")
+        .path_namespace("/org/bluez")
+        .expect("static rule")
+        .build();
+    let owner_rule = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender("org.freedesktop.DBus")
+        .expect("static rule")
+        .interface("org.freedesktop.DBus")
+        .expect("static rule")
+        .member("NameOwnerChanged")
+        .expect("static rule")
+        .add_arg(crate::BLUEZ_BUS)
+        .expect("static rule")
+        .build();
+    let mut mgr_stream = match MessageStream::for_match_rule(mgr_rule, &conn, Some(256)).await {
+        Ok(s) => s,
+        Err(e) => {
+            log_warn!("bluez: cannot register ObjectManager match rule ({e}); watcher exiting");
+            return;
+        }
+    };
+    let mut props_stream = match MessageStream::for_match_rule(props_rule, &conn, Some(256)).await {
+        Ok(s) => s,
+        Err(e) => {
+            log_warn!("bluez: cannot register Properties match rule ({e}); watcher exiting");
+            return;
+        }
+    };
+    let mut owner_stream = match MessageStream::for_match_rule(owner_rule, &conn, Some(32)).await {
+        Ok(s) => s,
+        Err(e) => {
+            log_warn!("bluez: cannot register name-owner match rule ({e}); watcher exiting");
+            return;
+        }
+    };
 
     sync_and_send(&conn, &tx, BluezEvent::Up).await;
 
     loop {
-        let item = match stream.next().await {
-            Some(i) => i,
-            None => {
-                log_warn!("bluez: message stream ended");
-                return;
-            }
+        use futures_lite::StreamExt;
+        let item = tokio::select! {
+            item = mgr_stream.next() => item,
+            item = props_stream.next() => item,
+            item = owner_stream.next() => item,
         };
         let msg: Message = match item {
-            Ok(m) => m,
-            Err(e) => {
+            Some(Ok(m)) => m,
+            Some(Err(e)) => {
                 log_debug!("bluez: stream error: {e}");
+                return;
+            }
+            None => {
+                log_warn!("bluez: message stream ended");
                 return;
             }
         };
@@ -147,7 +203,8 @@ pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<BluezEv
                     continue;
                 };
                 if name == crate::BLUEZ_BUS {
-                    if new.is_empty() {
+                    owner = if new.is_empty() { None } else { Some(new) };
+                    if owner.is_none() {
                         log_debug!("bluez: daemon went away");
                         let _ = tx.send(BluezEvent::Down).await;
                     } else {
@@ -156,7 +213,7 @@ pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<BluezEv
                 }
             }
             (Some("org.freedesktop.DBus.ObjectManager"), Some("InterfacesAdded")) => {
-                if sender != Some(crate::BLUEZ_BUS.to_string()) {
+                if !sender_is(&owner, &sender) {
                     continue;
                 }
                 // Adapter appears (BT dongle plugged in / powered on).
@@ -177,7 +234,7 @@ pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<BluezEv
                 }
             }
             (Some("org.freedesktop.DBus.ObjectManager"), Some("InterfacesRemoved")) => {
-                if sender != Some(crate::BLUEZ_BUS.to_string()) {
+                if !sender_is(&owner, &sender) {
                     continue;
                 }
                 let Ok((_obj, ifaces)) = msg
@@ -194,7 +251,7 @@ pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<BluezEv
                 }
             }
             (Some("org.freedesktop.DBus.Properties"), Some("PropertiesChanged")) => {
-                if sender != Some(crate::BLUEZ_BUS.to_string()) {
+                if !sender_is(&owner, &sender) {
                     continue;
                 }
                 let Ok((iface, _changed, _inv)) =
@@ -212,6 +269,14 @@ pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<BluezEv
             }
             _ => {}
         }
+    }
+}
+
+fn sender_is(owner: &Option<String>, sender: &Option<String>) -> bool {
+    match (owner, sender) {
+        (Some(o), Some(s)) => o == s,
+        (None, _) => false, // bluez bus not up: ignore its (absent) signals
+        (_, None) => false,
     }
 }
 

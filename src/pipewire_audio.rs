@@ -18,7 +18,7 @@ use futures_lite::StreamExt;
 use std::collections::HashMap;
 use std::sync::Arc;
 use zbus::zvariant::{OwnedValue, Value};
-use zbus::{Connection, Message, MessageStream};
+use zbus::{Connection, MatchRule, Message, MessageStream};
 
 pub const PROPS_IFACE: &str = "org.freedesktop.DBus.Properties";
 
@@ -226,8 +226,12 @@ pub async fn full_snapshot(conn: &Connection) -> AudioSnapshot {
     match get_managed_objects(conn, crate::PW_BUS, "/org/pipewire").await {
         Ok(objects) => {
             for (path, ifaces) in objects {
-                if let Some(props) = parse_props_ifaces(&ifaces) {
-                    apply_object(&mut snap, path.as_str(), &props);
+                match parse_props_ifaces(&ifaces) {
+                    Some(props) => apply_object(&mut snap, path.as_str(), &props),
+                    None => log_debug!(
+                        "pipewire: no props iface on {path}: {}",
+                        ifaces.keys().next().cloned().unwrap_or_default()
+                    ),
                 }
             }
         }
@@ -238,8 +242,6 @@ pub async fn full_snapshot(conn: &Connection) -> AudioSnapshot {
 
 /// Long-running watcher; pushes fresh snapshots on every relevant change.
 pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<AudioEvent>) {
-    let mut stream = MessageStream::from(conn.clone());
-
     let push = |tx: &tokio::sync::mpsc::Sender<AudioEvent>, snap: AudioSnapshot| {
         let tx = tx.clone();
         async move {
@@ -258,17 +260,73 @@ pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<AudioEv
     // Track the current owner of org.pipewire so we only process its signals.
     let mut owner = crate::telephony::get_name_owner(&conn, crate::PW_BUS).await;
 
+    // The bus only delivers broadcast signals to connections with matching
+    // AddMatch rules; register rules for the graph signals + name-owner
+    // changes. Rules must not pin the sender by well-known name (the daemon
+    // resolves it to a unique name at AddMatch time, so the rule would go
+    // deaf after a service restart) -- filter by owner in code instead.
+    // Path-scoped rules keep them distinct from the other watchers' rules
+    // (zbus keys dispatch channels by rule string).
+    let mgr_rule = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.DBus.ObjectManager")
+        .expect("static rule")
+        .path_namespace(crate::PW_PATH)
+        .expect("static rule")
+        .build();
+    let props_rule = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.DBus.Properties")
+        .expect("static rule")
+        .path_namespace(crate::PW_PATH)
+        .expect("static rule")
+        .build();
+    let owner_rule = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender("org.freedesktop.DBus")
+        .expect("static rule")
+        .interface("org.freedesktop.DBus")
+        .expect("static rule")
+        .member("NameOwnerChanged")
+        .expect("static rule")
+        .add_arg(crate::PW_BUS)
+        .expect("static rule")
+        .build();
+    let mut mgr_stream = match MessageStream::for_match_rule(mgr_rule, &conn, Some(256)).await {
+        Ok(s) => s,
+        Err(e) => {
+            log_warn!("pipewire: cannot register ObjectManager match rule ({e}); watcher exiting");
+            return;
+        }
+    };
+    let mut props_stream = match MessageStream::for_match_rule(props_rule, &conn, Some(256)).await {
+        Ok(s) => s,
+        Err(e) => {
+            log_warn!("pipewire: cannot register Properties match rule ({e}); watcher exiting");
+            return;
+        }
+    };
+    let mut owner_stream = match MessageStream::for_match_rule(owner_rule, &conn, Some(32)).await {
+        Ok(s) => s,
+        Err(e) => {
+            log_warn!("pipewire: cannot register name-owner match rule ({e}); watcher exiting");
+            return;
+        }
+    };
+
     loop {
-        let item = match stream.next().await {
-            Some(i) => i,
-            None => return,
+        let item = tokio::select! {
+            item = mgr_stream.next() => item,
+            item = props_stream.next() => item,
+            item = owner_stream.next() => item,
         };
         let msg: Message = match item {
-            Ok(m) => m,
-            Err(e) => {
+            Some(Ok(m)) => m,
+            Some(Err(e)) => {
                 log_debug!("pipewire: stream error: {e}");
                 return;
             }
+            None => return,
         };
 
         let iface = msg.header().interface().map(|i| i.as_str().to_string());

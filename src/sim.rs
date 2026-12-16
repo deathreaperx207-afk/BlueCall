@@ -321,7 +321,7 @@ impl TelephonySim {
             ]),
         )]);
         let os_path = ObjectPath::try_from(crate::TELEPHONY_PATH).expect("valid");
-        let _ = self
+        let emit_res = self
             .conn
             .emit_signal(
                 None::<&str>,
@@ -334,6 +334,7 @@ impl TelephonySim {
                 ),
             )
             .await;
+        let _ = emit_res;
         path
     }
 
@@ -410,6 +411,15 @@ async fn remove_call(conn: &Connection, shared: &SimShared, path: &str) {
 pub const SIM_UPLINK_NODE: &str = "/org/pipewire/Node_101";
 pub const SIM_DEVICE_PATH: &str = "/org/pipewire/Device_100";
 
+/// Wrap an owned props map as a D-Bus variant value.
+fn ov_map(props: HashMap<String, OwnedValue>) -> OwnedValue {
+    let dict: HashMap<String, Value<'static>> = props
+        .into_iter()
+        .map(|(k, v)| (k, Value::from(crate::zvalue::owned_variant(&v))))
+        .collect();
+    crate::zvalue::owned_variant(&dict)
+}
+
 /// Convert an owned-static Value into OwnedValue (props maps in sim are owned).
 fn ov(v: Value<'static>) -> OwnedValue {
     OwnedValue::try_from(v).expect("owned value")
@@ -467,6 +477,46 @@ fn device_props() -> HashMap<String, OwnedValue> {
 pub struct PipeWireSim {
     pub conn: Connection,
     pub shared: SimShared,
+}
+
+/// Node-creation placeholder (see PipeWireSim::start).
+struct NodePlaceholder;
+
+#[interface(name = "com.bluecall.sim.Placeholder")]
+impl NodePlaceholder {
+    async fn ping(&self) {}
+}
+
+/// ObjectManager for the simulated PipeWire graph (`/org/pipewire`).
+pub struct SimPwObjectManager {
+    shared: SimShared,
+}
+
+#[interface(name = "org.freedesktop.DBus.ObjectManager")]
+impl SimPwObjectManager {
+    async fn get_managed_objects(&self) -> ManagedObjects {
+        let mut out: ManagedObjects = HashMap::new();
+        let uplink_muted = self.shared.with_state(|s| s.uplink_muted);
+        let mut node_ifaces = HashMap::new();
+        node_ifaces.insert(
+            "org.freedesktop.DBus.Properties".to_string(),
+            HashMap::from([("props".to_string(), ov_map(node_props(uplink_muted)))]),
+        );
+        out.insert(
+            ObjectPath::try_from(SIM_UPLINK_NODE).expect("valid").into(),
+            node_ifaces,
+        );
+        let mut dev_ifaces = HashMap::new();
+        dev_ifaces.insert(
+            "org.freedesktop.DBus.Properties".to_string(),
+            HashMap::from([("props".to_string(), ov_map(device_props()))]),
+        );
+        out.insert(
+            ObjectPath::try_from(SIM_DEVICE_PATH).expect("valid").into(),
+            dev_ifaces,
+        );
+        out
+    }
 }
 
 /// A PipeWire global: exposes org.freedesktop.DBus.Properties with `props`.
@@ -558,8 +608,26 @@ impl PipeWireSim {
         };
         {
             let os = conn.object_server();
-            os.at(SIM_UPLINK_NODE, node).await.expect("serve node");
-            os.at(SIM_DEVICE_PATH, device).await.expect("serve device");
+            // zbus registers its own standard `org.freedesktop.DBus.Properties`
+            // on every node it creates; PipeWire's object model puts `props` on
+            // that very interface. Create the nodes, swap the built-in out and
+            // serve our PipeWire-shaped implementation.
+            // Any interface will do; this only forces node creation so the
+            // built-in standard interfaces can be swapped out afterwards.
+            let _ = os.at(SIM_UPLINK_NODE, NodePlaceholder).await;
+            let _ = os.at(SIM_DEVICE_PATH, NodePlaceholder).await;
+            let _ = os.remove::<zbus::fdo::Properties, _>(SIM_UPLINK_NODE).await;
+            let _ = os.remove::<zbus::fdo::Properties, _>(SIM_DEVICE_PATH).await;
+            let _ = os.at(SIM_UPLINK_NODE, node).await;
+            let _ = os.at(SIM_DEVICE_PATH, device).await;
+            os.at(
+                "/org/pipewire",
+                SimPwObjectManager {
+                    shared: shared.clone(),
+                },
+            )
+            .await
+            .expect("serve pipewire object manager");
         }
         conn.request_name(crate::PW_BUS)
             .await
