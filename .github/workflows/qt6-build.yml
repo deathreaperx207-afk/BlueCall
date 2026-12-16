@@ -82,7 +82,18 @@ jobs:
           cat "$RUNNER_TEMP/cmake-configure.log"
 
       - name: Build Qt application and Rust backend
-        run: cmake --build qt6/build --parallel 2
+        shell: bash
+        run: |
+          set +e
+          cmake --build qt6/build --parallel 2 > "$RUNNER_TEMP/cmake-build.log" 2>&1
+          result=$?
+          set -e
+          cat "$RUNNER_TEMP/cmake-build.log"
+          if (( result != 0 )); then
+            details="$(tail -n 25 "$RUNNER_TEMP/cmake-build.log" | paste -sd ' ' -)"
+            echo "::error title=Build failed::$details"
+            exit "$result"
+          fi
 
       - name: Run backend and source regression tests
         run: ctest --test-dir qt6/build --output-on-failure
