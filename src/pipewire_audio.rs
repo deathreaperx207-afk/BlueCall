@@ -297,29 +297,24 @@ pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<AudioEv
                 if !sender_is(&owner, &sender) {
                     continue;
                 }
-                // Node props (e.g. mute) changed — refresh just that object.
-                let Some(path) = path else { continue };
-                let Ok((_ipath, ifaces_map)) = msg
+                // A PipeWire global's `props` dict changed (e.g. node mute).
+                // Body: (iface, changed-dict, invalidated-list); path in header.
+                let Some(obj_path) = path else { continue };
+                let Ok((_iface, changed, _inv)) = msg
                     .body()
-                    .deserialize::<(
-                        zbus::zvariant::OwnedObjectPath,
-                        HashMap<String, HashMap<String, Value>>,
-                    )>()
+                    .deserialize::<(String, HashMap<String, Value>, Vec<String>)>()
                     .await
                 else {
-                    // Fallback: PropertiesChanged carries (iface, dict, list);
-                    // we cannot know the object path from the body alone if
-                    // the deserialization above failed, so do a full resync.
-                    let snap = full_snapshot(&conn).await;
-                    push(&tx, snap).await;
                     continue;
                 };
-                let _ = _ipath;
-                // PropertiesChanged for org.freedesktop.DBus.Properties interface
-                // means the `props` dict changed on the object at `path`.
-                if let Some(props) = ifaces_map.get(PROPS_IFACE).and_then(|m| m.get("props")) {
+                if let Some(props_v) = changed.get("props") {
                     let mut snap = full_snapshot(&conn).await;
-                    apply_object(&mut snap, &path, &variant_props(props));
+                    apply_object(&mut snap, &obj_path, &variant_props(props_v));
+                    log_debug!(
+                        "pipewire: props changed on {obj_path}: {} devices, {} nodes",
+                        snap.devices.len(),
+                        snap.nodes.len()
+                    );
                     push(&tx, snap).await;
                 }
             }

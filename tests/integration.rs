@@ -88,10 +88,12 @@ fn telephony_end_to_end() {
         };
         let orch_handle = tokio::spawn(orch.run(ch));
 
-        // Helpers: wait for the next matching event with a timeout.
-        let wait_for = |ev_rx: &mut mpsc::UnboundedReceiver<AppEvent>,
-                        pred: fn(&AppEvent) -> bool,
-                        what: &str| async move {
+        // Helper: wait for the next matching event with a timeout.
+        async fn wait_for(
+            ev_rx: &mut mpsc::UnboundedReceiver<AppEvent>,
+            pred: fn(&AppEvent) -> bool,
+            what: &str,
+        ) -> AppEvent {
             let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
             loop {
                 let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -108,7 +110,7 @@ fn telephony_end_to_end() {
                     Err(_) => panic!("timeout waiting for {what}"),
                 }
             }
-        };
+        }
 
         let is_pill = |ev: &AppEvent| matches!(ev, AppEvent::Pill(_));
 

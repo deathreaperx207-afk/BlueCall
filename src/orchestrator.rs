@@ -29,9 +29,20 @@ struct AgIdent {
 }
 
 #[derive(Debug, Clone)]
-enum Internal {
+pub enum Internal {
     HideEnded,
     NotificationId { call_path: String, id: u32 },
+}
+
+/// Channels the orchestrator consumes; public so tests can drive the core.
+pub struct Channels {
+    pub telephony_rx: tokio::sync::mpsc::Receiver<TelephonyEvent>,
+    pub bluez_rx: tokio::sync::mpsc::Receiver<BluezEvent>,
+    pub audio_rx: tokio::sync::mpsc::Receiver<AudioEvent>,
+    pub notify_rx: tokio::sync::mpsc::Receiver<NotifyEvent>,
+    pub cmd_rx: tokio::sync::mpsc::UnboundedReceiver<Command>,
+    pub menu_rx: tokio::sync::mpsc::UnboundedReceiver<MenuEvent>,
+    pub internal_rx: tokio::sync::mpsc::UnboundedReceiver<Internal>,
 }
 
 pub struct Orchestrator {
@@ -51,16 +62,6 @@ pub struct Orchestrator {
     shown_call: Option<String>,
     live_calls_before: bool,
     internal_tx: tokio::sync::mpsc::UnboundedSender<Internal>,
-}
-
-struct Channels {
-    telephony_rx: tokio::sync::mpsc::Receiver<TelephonyEvent>,
-    bluez_rx: tokio::sync::mpsc::Receiver<BluezEvent>,
-    audio_rx: tokio::sync::mpsc::Receiver<AudioEvent>,
-    notify_rx: tokio::sync::mpsc::Receiver<NotifyEvent>,
-    cmd_rx: tokio::sync::mpsc::UnboundedReceiver<Command>,
-    menu_rx: tokio::sync::mpsc::UnboundedReceiver<MenuEvent>,
-    internal_rx: tokio::sync::mpsc::UnboundedReceiver<Internal>,
 }
 
 impl Orchestrator {

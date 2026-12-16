@@ -68,7 +68,7 @@ fn user_manager() -> Option<&'static str> {
 async fn call_unit_method(
     conn: &Connection,
     member: &str,
-    body: &impl zbus::zvariant::DynamicType,
+    body: &(impl zbus::zvariant::DynamicType + serde::ser::Serialize),
 ) -> Result<zbus::Reply, String> {
     let Some(dest) = user_manager() else {
         return Err("no user manager".into());

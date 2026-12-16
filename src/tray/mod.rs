@@ -265,20 +265,14 @@ impl SniIface {
 
 /// Embedded icon assets (pixmap fallback if the theme icon is not installed).
 pub mod icons {
-    /// 64×64 ARGB32 tray icon, generated at build time from assets.
+    /// 64×64 ARGB32 tray icon pixmap (SNI wants ARGB32 in network byte order:
+    /// each pixel is alpha, red, green, blue).
     pub fn tray_argb32() -> (i32, i32, Vec<u8>) {
         let (w, h, rgba) = crate::assets::tray_rgba();
         let mut argb = Vec::with_capacity((w * h * 4) as usize);
         for px in rgba.chunks_exact(4) {
             let (r, g, b, a) = (px[0], px[1], px[2], px[3]);
-            // ARGB32 little-endian byte order: B, G, R, A (premultiplied).
-            let (r, g, b, a) = (
-                (r as u32 * a as u32 / 255) as u8,
-                (g as u32 * a as u32 / 255) as u8,
-                (b as u32 * a as u32 / 255) as u8,
-                a,
-            );
-            argb.extend_from_slice(&[b, g, r, a]);
+            argb.extend_from_slice(&[a, r, g, b]);
         }
         (w as i32, h as i32, argb)
     }

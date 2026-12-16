@@ -11,6 +11,7 @@
 
 use bluecall_lib::config::Config;
 use bluecall_lib::events::{AppEvent, Command};
+use bluecall_lib::{log_debug, log_info, log_warn};
 use std::sync::{Arc, Mutex};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
