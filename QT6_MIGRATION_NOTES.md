@@ -33,7 +33,7 @@ Before adopting CXX-Qt, split GTK-dependent `app.rs` and `ui` from reusable back
 | KDE Wayland layer-shell | Not implemented; KWin not tested |
 | X11 positioning/stacking | Not implemented or tested |
 | D-Bus/BlueZ/PipeWire/PBAP reuse | Not bridged |
-| RPM/desktop package | CMake install skeleton and desktop metadata only; RPM not done |
+| RPM/desktop package | CPack RPM job added for the prototype UI; not yet runner-verified and not a production/full-app RPM |
 | Automated Qt/QML tests | 3 source-contract tests pass locally; GitHub Actions CMake build and offscreen QML smoke passed on Ubuntu 24.04 |
 | Real Bluetooth/HFP hardware | Not available / not tested |
 

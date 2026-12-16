@@ -23,7 +23,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            cmake ninja-build g++ pkg-config \
+            cmake ninja-build g++ pkg-config rpm \
             qt6-base-dev qt6-base-dev-tools qt6-declarative-dev \
             qt6-declarative-dev-tools qt6-tools-dev-tools \
             qml6-module-qtquick qml6-module-qtquick-controls \
@@ -62,3 +62,12 @@ jobs:
             printf '### QML smoke diagnostics\n\n```text\n%s\n```\n' "$details" >> "$GITHUB_STEP_SUMMARY"
           fi
           exit "$result"
+      - name: Package prototype RPM
+        run: cpack --config build/qt6/CPackConfig.cmake -G RPM -B build/qt6
+      - name: Upload prototype RPM
+        uses: actions/upload-artifact@v4
+        with:
+          name: bluecall-qt-prototype-${{ github.sha }}
+          path: build/qt6/*.rpm
+          if-no-files-found: error
+          retention-days: 14

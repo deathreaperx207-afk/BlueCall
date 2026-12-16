@@ -13,7 +13,7 @@ cmake --build build/qt6
 
 The current host has no Qt, CMake, Cargo, or Rust compiler available, so this command cannot be run locally. GitHub Actions workflow `.github/workflows/qt6-build.yml` installs Qt 6 development/runtime QML modules and runs the CMake build, source-level checks, and an offscreen QML load smoke test on Ubuntu 24.04. The workflow has passed on the current branch. `build/` output must not be committed.
 
-The CI `--smoke` check verifies only that the frontend QML instantiates and stays alive briefly; it does not test call behavior or Rust integration.
+The CI `--smoke` check verifies only that the frontend QML instantiates and stays alive briefly; it does not test call behavior or Rust integration. CI also creates and uploads a short-lived Fedora RPM of this **prototype frontend** (not a complete BlueCall replacement); the artifact is retained for 14 days on the GitHub Actions run.
 
 ## Current scope and limitations
 
