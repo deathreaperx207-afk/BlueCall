@@ -15,7 +15,12 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
+
+      - name: Select supported Python for Qt installer
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
 
       - name: Install native build dependencies
         run: |
