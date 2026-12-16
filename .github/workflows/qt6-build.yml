@@ -38,11 +38,11 @@ jobs:
           set +e
           cmake --build build/qt6 --verbose >build-output.txt 2>&1
           result=$?
-          cat build-output.txt
           if [ "$result" -ne 0 ]; then
-            while IFS= read -r line; do
+            tail -n 35 build-output.txt
+            tail -n 35 build-output.txt | while IFS= read -r line; do
               echo "::error::$line"
-            done < build-output.txt
+            done
           fi
           exit "$result"
       - name: Source-level layout regression checks
