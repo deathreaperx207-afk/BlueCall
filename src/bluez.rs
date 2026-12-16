@@ -4,7 +4,6 @@
 use crate::events::{BluezEvent, PhoneInfo};
 use crate::telephony::{get_managed_objects, ManagedObjects};
 use crate::zvalue::{mac_from_bluez_path, normalize_mac, uuid_is_hfp};
-use futures_lite::StreamExt;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;

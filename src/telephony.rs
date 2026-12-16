@@ -13,7 +13,6 @@
 //! bus, no polling.
 
 use crate::events::TelephonyEvent;
-use futures_lite::StreamExt;
 use std::collections::HashMap;
 use std::sync::Arc;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
