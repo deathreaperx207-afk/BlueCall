@@ -2,7 +2,7 @@
 
 ## Status
 
-**Migration is not complete.** The initial scaffold now has an in-process Rust static-library bridge and a Qt controller that exchanges typed tagged commands and serialized snapshots. The bridge starts the preserved BlueZ, HFP, PipeWire, PBAP, notification, power and portal actors and routes user call/contact commands through the original reducer. This has not been compiled or run here, so it remains unverified and must not yet be treated as a replacement for GTK BlueCall. It contains no simulated caller, device, contact, history or call state.
+**Migration is not complete.** The in-process Rust static-library bridge and Qt controller exchange typed tagged commands and serialized snapshots. The bridge starts the preserved BlueZ, HFP, PipeWire, PBAP, notification, power and portal actors and routes user call/contact commands through the original reducer. GitHub Actions run `49828308249` successfully compiled the Rust backend and Qt app, ran backend/source regression tests, and smoke-tested `--version`/`--help`; its Linux executable artifact is retained for seven days. This is build-level verification only, not hardware or desktop acceptance, and the migration must not yet be treated as a replacement for GTK BlueCall. It contains no simulated caller, device, contact, history or call state.
 
 ## Source provenance
 
@@ -20,7 +20,7 @@
 
 ## Build and test
 
-The Fedora package and Qt build entry point are scaffolding. On a Fedora host with Qt 6.5+ installed, use:
+The GitHub Actions workflow at `.github/workflows/qt6-build.yml` provisions Qt 6.9, Rust 1.93, ICU compatibility and PipeWire development dependencies on Ubuntu 24.04, builds the Qt executable and Rust static library, runs Cargo/source tests, and uploads a seven-day binary artifact. Cargo resolves and persists a corrected backend lockfile on this branch before the build. The Fedora RPM recipe remains scaffolding and has not been built. For a local build on Fedora with Qt 6.5+ installed, use:
 
 ```sh
 cmake -S qt6 -B qt6/build -DCMAKE_BUILD_TYPE=Release
@@ -34,21 +34,21 @@ The source-level regression guard can run independently:
 python3 qt6/tests/layout_regressions.py qt6
 ```
 
-A CMake configure was attempted after provisioning CMake 4.5.1 in `/tmp`; it detected GCC 12.2, then stopped at `find_package(Qt6 6.5)` because no Qt 6 SDK/config package is installed. The follow-up CMake build had no generated Makefile. `cargo test --manifest-path qt6/backend/Cargo.toml --locked` could not start because Cargo is missing (rustc is missing too), so neither the Rust unit tests nor static-library link could run. No Qt/C++ compile, QML engine launch, RPM build, CXX-Qt compatibility check, D-Bus simulation, GTK-vs-Qt screenshot comparison, Wayland/X11 interaction, PipeWire test, Bluetooth test or phone hardware test ran in this sandbox. Results must remain marked unverified until run on the stated environment.
+Local verification in this sandbox remains blocked (the Qt SDK and Rust toolchain are not installed locally), but the GitHub runner successfully configured CMake, compiled the Rust static library and C++/QML executable, passed CTest including Cargo backend tests and source layout regressions, and ran the CLI version/help smoke tests in run `49828308249`. No RPM build, live D-Bus simulation, GTK-vs-Qt screenshot comparison, Wayland/X11 interaction/compositor behavior, PipeWire device test, Bluetooth test or phone hardware acceptance ran. Those results remain unverified.
 
 ## Subsystem mapping / parity checklist
 
 | Existing GTK capability | Reuse path / Qt counterpart | Status |
 |---|---|---|
-| Reducer, calls, transitions, timers, number matching | Original `core/` behind in-process Rust runtime | Wired in source; not compiled or behavior-tested |
-| BlueZ discovery and paired-device monitor | Original `bluetooth/` actor | Spawned in source; not compiled or hardware-tested |
-| PipeWire graph, mute, links, audio hand-off | Original `audio/` actor | Spawned in source; not compiled or live-tested |
-| HFP call control, call waiting, DTMF, transport | Original `telephony/` actor | Routed through reducer in source; not simulated or hardware-tested |
-| PBAP contact and history synchronization | Original `pbap/`, `contacts/`, `recents/` | Routed through original reducer; not built/tested |
-| Local control bus / single-instance | Original `control.rs`; Qt CLI remote calls | Implemented in source; no multi-process test |
-| Tray / autostart / settings persistence | Qt `QSystemTrayIcon`, XDG autostart adapter, original `config.rs` | Implemented in source; not desktop-tested |
-| Capsule / expanded call card | `CallCapsule.qml`, `CallCard.qml` | Real state binding; compositor placement/interaction unverified |
-| Keypad, recents, contacts, settings | QML pages and controller models | Connected to reducer snapshots; feature parity/details still incomplete |
+| Reducer, calls, transitions, timers, number matching | Original `core/` behind in-process Rust runtime | Compiled in CI; runtime behavior not hardware-tested |
+| BlueZ discovery and paired-device monitor | Original `bluetooth/` actor | Compiled in CI; Bluetooth hardware not tested |
+| PipeWire graph, mute, links, audio hand-off | Original `audio/` actor | Compiled in CI; live graph not tested |
+| HFP call control, call waiting, DTMF, transport | Original `telephony/` actor | Compiled in CI; not simulated or hardware-tested |
+| PBAP contact and history synchronization | Original `pbap/`, `contacts/`, `recents/` | Compiled in CI; phone synchronization not tested |
+| Local control bus / single-instance | Original `control.rs`; Qt CLI remote calls | Compiled in CI; no multi-process test |
+| Tray / autostart / settings persistence | Qt `QSystemTrayIcon`, XDG autostart adapter, original `config.rs` | Compiled in CI; not desktop-tested |
+| Capsule / expanded call card | `CallCapsule.qml`, `CallCard.qml` | Compiled in CI; compositor placement/interaction unverified |
+| Keypad, recents, contacts, settings | QML pages and controller models | Compiled in CI; connected to snapshots; feature parity/details incomplete |
 | KDE Wayland, X11 fallback | Qt tool surfaces / display capability guard | Wayland LayerShellQt missing; X11 positioning is unverified and basic |
 | Fedora RPM / desktop entry / icon | `packaging/` | Build recipe exists; RPM not built |
 

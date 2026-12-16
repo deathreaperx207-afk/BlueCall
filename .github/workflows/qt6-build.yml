@@ -2,8 +2,30 @@ name: Qt 6 migration build
 
 on:
   push:
+    paths:
+      - '.github/workflows/qt6-build.yml'
+      - 'qt6/CMakeLists.txt'
+      - 'qt6/backend/**'
+      - 'qt6/src/**'
+      - 'qt6/qml/**'
+      - 'qt6/packaging/**'
+      - 'qt6/tests/**'
+      - 'reference/gtk4-rust/src/**'
   pull_request:
+    paths:
+      - '.github/workflows/qt6-build.yml'
+      - 'qt6/CMakeLists.txt'
+      - 'qt6/backend/**'
+      - 'qt6/src/**'
+      - 'qt6/qml/**'
+      - 'qt6/packaging/**'
+      - 'qt6/tests/**'
+      - 'reference/gtk4-rust/src/**'
   workflow_dispatch:
+
+concurrency:
+  group: qt6-build-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
