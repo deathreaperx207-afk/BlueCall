@@ -50,4 +50,15 @@ jobs:
       - name: Load QML offscreen
         env:
           QT_QPA_PLATFORM: offscreen
-        run: build/qt6/bluecall-qt --smoke
+        shell: bash
+        run: |
+          set +e
+          build/qt6/bluecall-qt --smoke >smoke-output.txt 2>&1
+          result=$?
+          cat smoke-output.txt
+          if [ "$result" -ne 0 ]; then
+            details=$(tail -n 20 smoke-output.txt | tr '\n' ' ' | cut -c1-6000)
+            echo "::error title=QML smoke test failure::$details"
+            printf '### QML smoke diagnostics\n\n```text\n%s\n```\n' "$details" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$result"
