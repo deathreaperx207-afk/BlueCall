@@ -1,0 +1,68 @@
+name: BlueCall Rust build
+
+on:
+  push:
+    branches:
+      - latest-2026-12-16
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux-x86_64:
+    name: Build Linux x86_64 package
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            pkg-config \
+            libgtk-4-dev \
+            libgtk4-layer-shell-dev \
+            libx11-dev \
+            libxrandr-dev \
+            libdbus-1-dev
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Reassemble uploaded source archive
+        shell: bash
+        run: |
+          cat \
+            bluecall/source.tar.xz.b64.part0 \
+            bluecall/source.tar.xz.b64.part1 \
+            bluecall/source.tar.xz.b64.part2 \
+            bluecall/source.tar.xz.b64.part3 \
+            bluecall/source.tar.xz.b64.part4 \
+            bluecall/source.tar.xz.b64.part5 \
+            | base64 --decode > /tmp/BlueCall-source.tar.xz
+          mkdir -p /tmp/bluecall-source
+          tar -xJf /tmp/BlueCall-source.tar.xz -C /tmp/bluecall-source
+          cp -a /tmp/bluecall-source/BlueCall/. bluecall/
+          test -s bluecall/Cargo.toml
+          test -s bluecall/Cargo.lock
+          test -s bluecall/src/main.rs
+
+      - name: Install RPM packaging command
+        run: cargo install cargo-generate-rpm --locked
+
+      - name: Run Rust checks and build packages
+        working-directory: bluecall
+        run: ./build-artifacts.sh
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: BlueCall-0.1.0-linux-x86_64
+          path: bluecall/artifacts/*
+          if-no-files-found: error
+          retention-days: 30
