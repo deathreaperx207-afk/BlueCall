@@ -35,8 +35,9 @@ jobs:
           version: 6.8.3
           host: linux
           target: desktop
-          arch: gcc_64
-          modules: qtdeclarative qtshadertools
+          arch: linux_gcc_64
+          archives: qtbase qtdeclarative
+          setup-python: false
           cache: true
 
       - name: Install Rust toolchain
