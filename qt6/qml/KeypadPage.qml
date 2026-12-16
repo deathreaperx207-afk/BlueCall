@@ -107,7 +107,7 @@ Item {
                             anchors.centerIn: parent
                             spacing: 0
                             Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.number; color: "#f2f2f2"; font.pixelSize: 22 }
-                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.letters; color: "#777777"; font.pixelSize: 9; letterSpacing: 0.6 }
+                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.letters; color: "#777777"; font.pixelSize: 9; font.letterSpacing: 0.6 }
                         }
                     }
                     TapHandler {

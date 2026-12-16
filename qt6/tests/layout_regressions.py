@@ -15,6 +15,7 @@ backend_runtime = (root / "backend/src/runtime.rs").read_text()
 checks = {
     "reserved suggestion viewport": "Layout.preferredHeight: 76" in keypad,
     "fixed keypad button dimensions": "width: 94" in keypad and "height: 53" in keypad,
+    "keypad typography uses supported font property": "font.letterSpacing: 0.6" in keypad and "; letterSpacing:" not in keypad,
     "suggestion list clips and scrolls independently": "clip: true" in keypad and "boundsBehavior: Flickable.StopAtBounds" in keypad,
     "floating capsule requires a real call and supported backend": "controller.floatingSupported && controller.callActive" in capsule,
     "expanded call surface hides on call teardown": "if (!callWindow.controller.callActive)" in card and "callWindow.visible = false" in card,
@@ -26,6 +27,7 @@ checks = {
     "single-instance control actor is retained": "control::acquire" in backend_runtime and "control::send" in backend_runtime,
     "native Qt system tray is present": "QSystemTrayIcon" in (root / "src/main.cpp").read_text(),
     "background autostart remains hidden": "bluecall-qt --background" in (root / "backend/src/autostart.rs").read_text() and "if (!bluecallBackground)" in (root / "qml/Main.qml").read_text(),
+    "bluecall command alias is installed beside bluecall-qt": "file(CREATE_LINK" in (root / "CMakeLists.txt").read_text() and "%{_bindir}/bluecall" in (root / "packaging/rpm/bluecall-qt.spec").read_text(),
     "RPM installs under the standard prefix and config path": "-DCMAKE_INSTALL_PREFIX=%{_prefix}" in (root / "packaging/rpm/bluecall-qt.spec").read_text() and "${CMAKE_INSTALL_SYSCONFDIR}/xdg/autostart" in (root / "CMakeLists.txt").read_text(),
 }
 failed = [name for name, passed in checks.items() if not passed]

@@ -43,6 +43,7 @@ DESTDIR=%{buildroot} cmake --install build
 %files
 %license %{_datadir}/licenses/bluecall-qt-preview/LICENSE
 %{_bindir}/bluecall-qt
+%{_bindir}/bluecall
 %{_datadir}/applications/bluecall-qt.desktop
 /etc/xdg/autostart/bluecall-qt.desktop
 %{_datadir}/icons/hicolor/scalable/apps/bluecall.svg

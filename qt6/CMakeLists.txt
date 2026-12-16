@@ -78,6 +78,10 @@ target_compile_definitions(bluecall-qt PRIVATE
 
 include(GNUInstallDirs)
 install(TARGETS bluecall-qt RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(CODE "
+    file(REMOVE \"\$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}/bluecall\")
+    file(CREATE_LINK \"bluecall-qt\" \"\$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}/bluecall\" SYMBOLIC)
+")
 install(FILES packaging/bluecall-qt.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES packaging/bluecall-qt-autostart.desktop
     DESTINATION ${CMAKE_INSTALL_SYSCONFDIR}/xdg/autostart RENAME bluecall-qt.desktop)

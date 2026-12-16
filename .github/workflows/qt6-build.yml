@@ -182,6 +182,48 @@ jobs:
             exit "$result"
           fi
 
+      - name: Install and smoke-test RPM in a clean Fedora container
+        shell: bash
+        run: |
+          set +e
+          docker run --rm -i -v "${GITHUB_WORKSPACE}:/workspace" fedora:45 bash -euxo pipefail <<'FEDORA' > "$RUNNER_TEMP/fedora-rpm-smoke.log" 2>&1
+          rpm_file="$(find /workspace/qt6/dist/RPMS -type f -name 'bluecall-qt-preview-*.rpm' ! -name '*debuginfo*' ! -name '*debugsource*' | head -n 1)"
+          test -n "$rpm_file"
+          dnf -y install dbus-daemon dbus-tools "$rpm_file"
+          test -x /usr/bin/bluecall-qt
+          test -L /usr/bin/bluecall
+          test "$(readlink /usr/bin/bluecall)" = "bluecall-qt"
+          rpm -q --qf 'Fedora RPM Qt package version: %{VERSION}-%{RELEASE}\\n' qt6-qtbase
+          /usr/bin/bluecall --version
+          /usr/bin/bluecall --help
+          dbus-uuidgen --ensure=/etc/machine-id
+          mkdir -p /run/dbus
+          dbus-daemon --system --fork --nopidfile
+          useradd --create-home bluecall-smoke
+          runuser -u bluecall-smoke -- dbus-send --system --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.ListNames
+          runuser -u bluecall-smoke -- dbus-run-session -- dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.ListNames
+          set +e
+          runuser -u bluecall-smoke -- dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout --signal=TERM 12s /usr/bin/bluecall
+          app_status=$?
+          set -e
+          if [[ "$app_status" != 124 && "$app_status" != 143 ]]; then
+            echo "BlueCall exited before smoke-test timeout (status $app_status)"
+            exit 1
+          fi
+          FEDORA
+          result=$?
+          set -e
+          cat "$RUNNER_TEMP/fedora-rpm-smoke.log"
+          if (( result != 0 )); then
+            details="$(tail -n 25 "$RUNNER_TEMP/fedora-rpm-smoke.log" | paste -sd ' ' -)"
+            echo "::error title=Fedora RPM install/smoke test failed::$details"
+            exit "$result"
+          fi
+          if grep -Eq 'QQmlApplicationEngine failed|Cannot assign to non-existent property|Type .* unavailable|qrc:.*(Error|error)' "$RUNNER_TEMP/fedora-rpm-smoke.log"; then
+            echo "::error title=QML runtime errors detected::See Fedora smoke-test log above"
+            exit 1
+          fi
+
       - name: Upload Fedora RPMs
         uses: actions/upload-artifact@v4
         with:
