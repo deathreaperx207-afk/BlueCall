@@ -85,20 +85,13 @@ int main(int argc, char *argv[]) {
         return commandLine(args);
     }
 
-    std::fprintf(stderr, "BlueCall startup: constructing QApplication\n");
-    std::fflush(stderr);
     QApplication app(argc, argv);
-    std::fprintf(stderr, "BlueCall startup: QApplication constructed\n");
-    std::fflush(stderr);
     QApplication::setQuitOnLastWindowClosed(false);
     QApplication::setApplicationName(QStringLiteral("BlueCall"));
     QApplication::setOrganizationName(QStringLiteral("BlueCall"));
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     AppController controller;
-    std::fprintf(stderr, "BlueCall startup: backendReady=%d startStatus=%d\n",
-                 controller.backendReady(), bluecall_backend_last_start_status());
-    std::fflush(stderr);
     if (!controller.backendReady() && bluecall_backend_last_start_status() == 1) return 0;
     QObject::connect(&controller, &AppController::backendQuitRequested, &app, &QCoreApplication::quit);
 
@@ -150,8 +143,6 @@ int main(int argc, char *argv[]) {
         tray.setIcon(QIcon::fromTheme(iconName));
     });
 
-    std::fprintf(stderr, "BlueCall startup: constructing QQmlApplicationEngine\n");
-    std::fflush(stderr);
     QQmlApplicationEngine engine;
     QObject::connect(&engine, &QQmlApplicationEngine::warnings, &app,
                      [](const QList<QQmlError> &warnings) {
@@ -164,8 +155,6 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("bluecallBackground"), background);
     QObject::connect(&controller, &AppController::actionRejected, &app,
                      [](const QString &reason) { qWarning().noquote() << "BlueCall:" << reason; });
-    std::fprintf(stderr, "BlueCall startup: calling loadFromModule\n");
-    std::fflush(stderr);
     engine.loadFromModule(QStringLiteral("BlueCall"), QStringLiteral("Main"));
     const auto rootObjectCount = engine.rootObjects().size();
     std::fprintf(stderr, "BlueCall startup: loadFromModule returned, rootObjects=%lld\n",

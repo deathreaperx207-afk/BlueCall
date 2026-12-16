@@ -223,7 +223,10 @@ jobs:
             echo "::error title=Fedora RPM install/smoke test failed::$details"
             exit "$result"
           fi
-          if grep -Eq 'QQmlApplicationEngine failed|Cannot assign to non-existent property|Type .* unavailable|qrc:.*(Error|error)' "$RUNNER_TEMP/fedora-rpm-smoke.log"; then
+          grep -Eq 'loadFromModule returned, rootObjects=[1-9][0-9]*' "$RUNNER_TEMP/fedora-rpm-smoke.log"
+          grep -Eq 'connected to D-Bus.*kind.*Session' "$RUNNER_TEMP/fedora-rpm-smoke.log"
+          grep -Eq 'connected to D-Bus.*kind.*System' "$RUNNER_TEMP/fedora-rpm-smoke.log"
+          if grep -Eq 'BlueCall QML:|QQmlApplicationEngine failed|Cannot assign to non-existent property|Type .* unavailable|qrc:.*(Error|error)' "$RUNNER_TEMP/fedora-rpm-smoke.log"; then
             echo "::error title=QML runtime errors detected::See Fedora smoke-test log above"
             exit 1
           fi
