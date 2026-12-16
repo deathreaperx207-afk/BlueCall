@@ -2,7 +2,7 @@
 
 ## Status
 
-**Migration is not complete.** The in-process Rust static-library bridge and Qt controller exchange typed tagged commands and serialized snapshots. The bridge starts the preserved BlueZ, HFP, PipeWire, PBAP, notification, power and portal actors and routes user call/contact commands through the original reducer. GitHub Actions run `49837622330` successfully compiled the Rust backend and Qt app, ran backend/source regression tests, smoke-tested `--version`/`--help`, and built a Fedora 45 RPM/SRPM. The `bluecall-qt-linux-x86_64` and `bluecall-qt-fedora-rpm` artifacts are retained for seven days. This is build-level verification only, not hardware or desktop acceptance, and the migration must not yet be treated as a replacement for GTK BlueCall. It contains no simulated caller, device, contact, history or call state.
+**Migration is not complete.** The in-process Rust static-library bridge and Qt controller exchange typed tagged commands and serialized snapshots. The bridge starts the preserved BlueZ, HFP, PipeWire, PBAP, notification, power and portal actors and routes user call/contact commands through the original reducer. GitHub Actions run [49879570845](https://github.com/deathreaperx207-afk/BlueCall/actions/runs/49879570845) successfully compiled the Rust backend and Qt app, passed CTest/source regressions, built the Fedora 45 RPM/SRPM, installed the RPM in a clean Fedora 45 container, and launched it offscreen as an unprivileged user. The smoke test verified the `bluecall` symlink and preserved `bluecall-qt` executable, CLI `--version`/`--help`, both D-Bus connections, one loaded QML root object, and no QML load errors during a 12-second run. The corrected `bluecall-qt-fedora-rpm` and Linux executable artifacts are retained for seven days. This does not constitute visual desktop, compositor, telephony, Bluetooth, or hardware acceptance; do not treat the migration as a replacement for GTK BlueCall. It contains no simulated caller, device, contact, history or call state.
 
 ## Source provenance
 
@@ -20,7 +20,7 @@
 
 ## Build and test
 
-The GitHub Actions workflow at `.github/workflows/qt6-build.yml` provisions Qt 6.9, Rust 1.93, ICU compatibility and PipeWire development dependencies on Ubuntu 24.04, builds the Qt executable and Rust static library, runs Cargo/source tests, and builds/uploads a Fedora 45 RPM and SRPM. Artifacts are retained for seven days. Cargo resolves and persists a corrected backend lockfile on this branch before the build. The Fedora RPM recipe now builds successfully in the GitHub Fedora 45 container; downloading/installing the RPM and testing its desktop integration remain outstanding. For a local build on Fedora with Qt 6.5+ installed, use:
+The GitHub Actions workflow at `.github/workflows/qt6-build.yml` provisions Qt 6.9, Rust 1.93, ICU compatibility and PipeWire development dependencies on Ubuntu 24.04, builds the Qt executable and Rust static library, runs Cargo/source tests, then builds and installs the Fedora 45 RPM in a clean Fedora 45 container. The latest successful run is [49879570845](https://github.com/deathreaperx207-afk/BlueCall/actions/runs/49879570845); its `bluecall-qt-fedora-rpm` and `bluecall-qt-linux-x86_64` artifacts are retained for seven days. The container's Qt base package is Qt 6.12.1. The RPM smoke test confirms the `bluecall` symlink points to `bluecall-qt`, and keeps the latter executable name. For a local build on Fedora with Qt 6.5+ installed, use:
 
 ```sh
 cmake -S qt6 -B qt6/build -DCMAKE_BUILD_TYPE=Release
@@ -34,7 +34,7 @@ The source-level regression guard can run independently:
 python3 qt6/tests/layout_regressions.py qt6
 ```
 
-Local verification in this sandbox remains blocked (the Qt SDK and Rust toolchain are not installed locally), but GitHub run `49837622330` successfully configured CMake, compiled the Rust static library and C++/QML executable, passed CTest including Cargo backend tests and source layout regressions, ran the CLI version/help smoke tests, and built the Fedora 45 RPM/SRPM. No RPM installation test, live D-Bus simulation, GTK-vs-Qt screenshot comparison, Wayland/X11 interaction/compositor behavior, PipeWire device test, Bluetooth test or phone hardware acceptance ran. Those results remain unverified.
+Local verification in this sandbox remains blocked (the Qt SDK and Rust toolchain are not installed locally). In GitHub run `49879570845`, CMake configured and built the static Rust backend and C++/QML executable; CTest passed, including Cargo backend tests and source layout regressions; the CLI `--version`/`--help` checks passed; and Fedora 45 RPM/SRPM build, clean-container RPM installation, executable/symlink checks, and a 12-second offscreen startup passed. The app connected to session and system D-Bus, loaded one QML root, and produced no QML warnings/errors. The latest CI check does not use a human visual-rendering test. No live phone, actual D-Bus service simulation, GTK-vs-Qt screenshot comparison, Wayland/X11 interaction/compositor behavior, PipeWire device test, Bluetooth test or phone hardware acceptance ran; those remain unverified.
 
 ## Subsystem mapping / parity checklist
 
