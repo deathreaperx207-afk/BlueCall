@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=BlueCall Qt Preview
+Comment=Qt Quick migration preview for BlueCall
+Exec=bluecall-qt
+Icon=bluecall
+Terminal=false
+Type=Application
+Categories=Utility;Telephony;
+StartupNotify=true

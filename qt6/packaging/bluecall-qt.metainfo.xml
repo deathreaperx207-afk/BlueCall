@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.bluecall.BlueCallQtPreview</id>
+  <name>BlueCall Qt Preview</name>
+  <summary>Qt Quick UI migration preview for BlueCall</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>A non-functional Qt Quick UI migration preview. It does not connect to Bluetooth or place calls. Keep the GTK BlueCall application installed for real telephony.</p>
+  </description>
+  <launchable type="desktop-id">bluecall-qt.desktop</launchable>
+  <url type="vcs-browser">https://github.com/deathreaperx207-afk/BlueCall</url>
+</component>
