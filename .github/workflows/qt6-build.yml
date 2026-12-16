@@ -25,9 +25,7 @@ jobs:
       - name: Install native build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends \
-            build-essential clang cmake ninja-build pkg-config python3 \
-            libpipewire-0.3-dev
+          sudo apt-get install --yes --no-install-recommends build-essential clang cmake ninja-build pkg-config python3 libpipewire-0.3-dev
 
       - name: Install Qt 6 SDK
         uses: jurplel/install-qt-action@v4
@@ -63,14 +61,12 @@ jobs:
         shell: bash
         run: |
           set +e
-          cmake -S qt6 -B qt6/build -G Ninja \\
-            -DCMAKE_BUILD_TYPE=Release \\
-            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" > "$RUNNER_TEMP/cmake-configure.log" 2>&1
+          cmake -S qt6 -B qt6/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" > "$RUNNER_TEMP/cmake-configure.log" 2>&1
           result=$?
           set -e
           if (( result != 0 )); then
             cat "$RUNNER_TEMP/cmake-configure.log"
-            details="$(tail -n 20 "$RUNNER_TEMP/cmake-configure.log" | tr '\\n' ' ')"
+            details="$(tail -n 20 "$RUNNER_TEMP/cmake-configure.log" | paste -sd ' ' -)"
             echo "::error title=CMake configure failed::$details"
             exit "$result"
           fi
