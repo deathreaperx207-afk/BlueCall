@@ -43,8 +43,13 @@ jobs:
       - name: Verify Qt SDK layout
         run: |
           echo "QT_ROOT_DIR=$QT_ROOT_DIR"
-          test -f "$QT_ROOT_DIR/lib/cmake/Qt6/Qt6Config.cmake"
-          test -d "$QT_ROOT_DIR/lib/cmake/Qt6QuickControls2"
+          for config in Qt6 Qt6Core Qt6DBus Qt6Widgets Qt6Quick Qt6QuickControls2; do
+            test -f "$QT_ROOT_DIR/lib/cmake/$config/${config}Config.cmake" || {
+              echo "::error::Missing Qt config: $config"
+              find "$QT_ROOT_DIR/lib/cmake" -maxdepth 2 -name '*Config.cmake' | sort
+              exit 1
+            }
+          done
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@1.93.0
@@ -55,10 +60,21 @@ jobs:
           workspaces: qt6/backend -> target
 
       - name: Configure
-        run: >-
-          cmake -S qt6 -B qt6/build -G Ninja
-          -DCMAKE_BUILD_TYPE=Release
-          -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+        shell: bash
+        run: |
+          set +e
+          cmake -S qt6 -B qt6/build -G Ninja \\
+            -DCMAKE_BUILD_TYPE=Release \\
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" > "$RUNNER_TEMP/cmake-configure.log" 2>&1
+          result=$?
+          set -e
+          if (( result != 0 )); then
+            cat "$RUNNER_TEMP/cmake-configure.log"
+            details="$(tail -n 20 "$RUNNER_TEMP/cmake-configure.log" | tr '\\n' ' ')"
+            echo "::error title=CMake configure failed::$details"
+            exit "$result"
+          fi
+          cat "$RUNNER_TEMP/cmake-configure.log"
 
       - name: Build Qt application and Rust backend
         run: cmake --build qt6/build --parallel 2
