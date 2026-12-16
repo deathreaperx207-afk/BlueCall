@@ -1,0 +1,17 @@
+{
+  "selected_phone": null,
+  "floating_enabled": true,
+  "position": "bottom-right",
+  "margin_horizontal": 24,
+  "margin_vertical": 24,
+  "monitor": "auto",
+  "respect_work_area": true,
+  "panel_offset": 0,
+  "collapse_on_outside_click": true,
+  "notifications": "fallback",
+  "animations": true,
+  "reduced_motion": "system",
+  "persist_cache": false,
+  "match_callers_to_contacts": true,
+  "manage_audio_routing": true
+}

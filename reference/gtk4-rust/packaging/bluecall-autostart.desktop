@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=BlueCall
+Comment=Bluetooth phone calls on your desktop
+Exec=bluecall --background
+Icon=bluecall
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+X-KDE-autostart-phase=2

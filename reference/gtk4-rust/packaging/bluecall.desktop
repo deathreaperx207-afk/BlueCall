@@ -1,0 +1,30 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=BlueCall
+GenericName=Bluetooth Phone Calls
+Comment=Answer and place calls through your Android phone over Bluetooth
+Exec=bluecall
+Icon=bluecall
+Terminal=false
+Categories=Network;Telephony;
+Keywords=phone;call;bluetooth;handsfree;hfp;dialer;contacts;
+StartupNotify=false
+SingleMainWindow=true
+Actions=Keypad;Recents;Contacts;Quit;
+
+[Desktop Action Keypad]
+Name=Keypad
+Exec=bluecall --show-dialer keypad
+
+[Desktop Action Recents]
+Name=Recent Calls
+Exec=bluecall --show-dialer recents
+
+[Desktop Action Contacts]
+Name=Contacts
+Exec=bluecall --show-dialer contacts
+
+[Desktop Action Quit]
+Name=Quit BlueCall
+Exec=bluecall --quit

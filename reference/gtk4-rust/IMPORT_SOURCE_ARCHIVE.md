@@ -1,14 +1,12 @@
-# GTK source archive import
+# Source archive import record
 
-The user supplied the current GTK4/Rust source as `finalprompt(1).zip` in the ChatGPT handoff. The full archive has not been verified as committed to this branch.
+- Archive supplied in repository: `bluecall-afterfix.zip`
+- Archive SHA-256: `38b36fd2e9d830c7e405daa31cc013e56d37fab7297ef5988313d1c72c2842b9`
+- ZIP integrity check: passed (`testzip` returned no corrupt member)
+- Archive entries: 185 total; source and screenshot files imported: 184 (inventory includes these files)
+- Original project entries under `bluecall/` were extracted without changing their relative paths into this directory.
+- Supplemental archive-root `shots/` entries were placed under `reference/gtk4-rust/shots/` so the screenshot tree is retained with the project.
+- Excluded archive-root `bluecall-0.1.0-1.fc45.x86_64.rpm`: prebuilt RPM artifact, not source; the RPM spec and packaging sources are preserved.
+- Generated build/cache/temp files: none were present in the archive.
 
-Before implementation, attach that ZIP to Arena AI and extract it here as a read-only reference. Preserve its existing directory structure. Do not substitute the older `latest-2026-12-16` prototype for the supplied archive.
-
-Once the archive is extracted, update this file with:
-- Source archive SHA-256.
-- Extraction commit.
-- Number of files imported.
-- List of omitted files, if any.
-- Verification that Cargo manifests, Rust source, packaging scripts, tests, and documentation are present.
-
-The migration brief is at repository root: `QT6_MIGRATION_BRIEF.md`.
+The complete extracted file list and byte sizes are recorded in `SOURCE_FILE_INVENTORY.tsv`.
