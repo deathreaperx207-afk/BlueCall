@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=BlueCall
+Comment=Bluetooth Hands-Free call notifications
+Exec=bluecall run
+Icon=phone
+Terminal=false
+X-GNOME-Autostart-enabled=true
