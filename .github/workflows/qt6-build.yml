@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   linux-build:
-    name: Ubuntu 24.04 · Qt 6.8 · Rust 1.93
+    name: Ubuntu 24.04 · Qt 6.9 · Rust 1.93
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -30,7 +30,7 @@ jobs:
       - name: Install Qt 6 SDK
         uses: jurplel/install-qt-action@v4
         with:
-          version: 6.8.3
+          version: 6.9.3
           host: linux
           target: desktop
           arch: linux_gcc_64
