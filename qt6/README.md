@@ -11,9 +11,9 @@ cmake -S qt6 -B build/qt6 -DCMAKE_BUILD_TYPE=Release
 cmake --build build/qt6
 ```
 
-The current host used for this work has no Qt, CMake, Cargo, or Rust compiler available, so this build command cannot be run locally. A GitHub Actions workflow at `.github/workflows/qt6-build.yml` installs Qt 6 development/runtime QML modules and runs the CMake build, source-level checks and an offscreen QML load smoke test on Ubuntu 24.04. `build/` output must not be committed.
+The current host has no Qt, CMake, Cargo, or Rust compiler available, so this command cannot be run locally. GitHub Actions workflow `.github/workflows/qt6-build.yml` installs Qt 6 development/runtime QML modules and runs the CMake build, source-level checks, and an offscreen QML load smoke test on Ubuntu 24.04. The workflow has passed on the current branch. `build/` output must not be committed.
 
-The CI `--smoke` check only verifies that the frontend QML can instantiate and stay alive briefly; it does not test call behavior or Rust integration.
+The CI `--smoke` check verifies only that the frontend QML instantiates and stays alive briefly; it does not test call behavior or Rust integration.
 
 ## Current scope and limitations
 

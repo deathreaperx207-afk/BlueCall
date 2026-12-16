@@ -6,7 +6,7 @@ The imported, authoritative GTK4/Rust project and source archive provenance are 
 
 ## Current implementation
 
-`qt6/` contains a Qt Quick/QML UI prototype with the first dialer, keypad, capsule and call-card components. It is intentionally distinct from the source tree. This is not a complete migration: the UI is not connected to the Rust state machine/service actors, has no real Bluetooth or phone-call actions, and the Qt build has not been executed.
+`qt6/` contains a Qt Quick/QML UI prototype with the first dialer, keypad, capsule and call-card components. It is intentionally distinct from the source tree. The Qt frontend now configures, compiles, and passes an offscreen QML instantiation smoke test on GitHub Actions (Ubuntu 24.04); this is a frontend build check, not a complete migration. The UI is not connected to the Rust state machine/service actors and has no real Bluetooth or phone-call actions.
 
 ## Subsystem mapping
 
@@ -34,7 +34,7 @@ Before adopting CXX-Qt, split GTK-dependent `app.rs` and `ui` from reusable back
 | X11 positioning/stacking | Not implemented or tested |
 | D-Bus/BlueZ/PipeWire/PBAP reuse | Not bridged |
 | RPM/desktop package | CMake install skeleton and desktop metadata only; RPM not done |
-| Automated Qt/QML tests | Source-contract tests pass locally; GitHub Actions build and offscreen QML smoke workflow added, awaiting its first run |
+| Automated Qt/QML tests | 3 source-contract tests pass locally; GitHub Actions CMake build and offscreen QML smoke passed on Ubuntu 24.04 |
 | Real Bluetooth/HFP hardware | Not available / not tested |
 
 Do not claim migration completion until every source test and the mandatory input, drag, keypad-layout, platform and real-hardware checks in `QT6_MIGRATION_BRIEF.md` have concrete passing evidence.

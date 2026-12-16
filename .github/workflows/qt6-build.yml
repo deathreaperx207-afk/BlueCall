@@ -47,11 +47,6 @@ jobs:
           exit "$result"
       - name: Source-level layout regression checks
         run: python3 -m unittest discover -s qt6/tests -v
-      - name: Report QML resource URLs
-        run: |
-          grep -R 'Main.qml' build/qt6/.rcc --include='*.qrc' | while IFS= read -r line; do
-            echo "::warning::$line"
-          done
       - name: Load QML offscreen
         env:
           QT_QPA_PLATFORM: offscreen
