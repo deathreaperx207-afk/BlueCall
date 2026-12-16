@@ -189,11 +189,11 @@ jobs:
           docker run --rm -i -v "${GITHUB_WORKSPACE}:/workspace" fedora:45 bash -euxo pipefail <<'FEDORA' > "$RUNNER_TEMP/fedora-rpm-smoke.log" 2>&1
           rpm_file="$(find /workspace/qt6/dist/RPMS -type f -name 'bluecall-qt-preview-*.rpm' ! -name '*debuginfo*' ! -name '*debugsource*' | head -n 1)"
           test -n "$rpm_file"
-          dnf -y install dbus-daemon dbus-tools "$rpm_file"
+          dnf -y install dbus-daemon dbus-tools util-linux "$rpm_file"
           test -x /usr/bin/bluecall-qt
           test -L /usr/bin/bluecall
           test "$(readlink /usr/bin/bluecall)" = "bluecall-qt"
-          rpm -q --qf 'Fedora RPM Qt package version: %{VERSION}-%{RELEASE}\\n' qt6-qtbase
+          rpm -q qt6-qtbase
           dbus-uuidgen --ensure=/etc/machine-id
           mkdir -p /run/dbus
           dbus-daemon --system --fork --nopidfile
