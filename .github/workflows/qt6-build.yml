@@ -1,0 +1,41 @@
+name: Qt 6 build
+
+on:
+  push:
+    paths:
+      - 'qt6/**'
+      - '.github/workflows/qt6-build.yml'
+  pull_request:
+    paths:
+      - 'qt6/**'
+      - '.github/workflows/qt6-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-qt6:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt 6 and build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ pkg-config \
+            qt6-base-dev qt6-base-dev-tools qt6-declarative-dev \
+            qt6-declarative-dev-tools qt6-tools-dev-tools \
+            qml6-module-qtquick qml6-module-qtquick-controls \
+            qml6-module-qtquick-layouts qml6-module-qtquick-window \
+            qml6-module-qtquick-templates qml6-module-qtqml-workerscript
+      - name: Configure
+        run: cmake -S qt6 -B build/qt6 -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build/qt6 --verbose
+      - name: Source-level layout regression checks
+        run: python3 -m unittest discover -s qt6/tests -v
+      - name: Load QML offscreen
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: build/qt6/bluecall-qt --smoke

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=BlueCall
+GenericName=Bluetooth Call Companion
+Comment=Manage phone calls through a paired Bluetooth phone
+Exec=bluecall-qt
+Icon=io.github.bluecall.BlueCall
+Terminal=false
+Categories=Utility;Telephony;
+StartupNotify=false
