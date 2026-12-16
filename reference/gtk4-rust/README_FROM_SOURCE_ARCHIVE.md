@@ -1,0 +1,1 @@
+The original supplied project is preserved under this directory. See `README.md` in the source archive root when present and the migration brief at repository root. This marker is replaced by the full source import in the next commit.
