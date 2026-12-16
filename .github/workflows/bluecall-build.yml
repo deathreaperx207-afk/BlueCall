@@ -56,9 +56,11 @@ jobs:
       - name: Install RPM packaging command
         run: cargo install cargo-generate-rpm --locked
 
-      - name: Run Rust checks and build packages
+      - name: Format and build Rust packages
         working-directory: bluecall
-        run: bash ./build-artifacts.sh
+        run: |
+          cargo fmt
+          bash ./build-artifacts.sh
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
