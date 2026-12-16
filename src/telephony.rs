@@ -149,9 +149,6 @@ fn parse_ag_props(
 pub async fn run_watcher(conn: Connection, tx: async_channel_like::Tx) {
     let owner = Arc::new(tokio::sync::RwLock::new(None::<String>));
 
-    // Initial resync.
-    sync_service_state(&conn, &tx, &owner).await;
-
     // The bus only delivers broadcast signals to connections with matching
     // AddMatch rules; MessageStream::from() alone never sees any.
     //
@@ -209,6 +206,11 @@ pub async fn run_watcher(conn: Connection, tx: async_channel_like::Tx) {
             return;
         }
     };
+    // Initial resync AFTER the rules are live: anything that happened while
+    // they were being registered is picked up here, and every event delivered
+    // past this point is guaranteed to hit a registered rule.
+    sync_service_state(&conn, &tx, &owner).await;
+
     loop {
         use futures_lite::StreamExt;
         let item = tokio::select! {
@@ -287,10 +289,6 @@ pub async fn run_watcher(conn: Connection, tx: async_channel_like::Tx) {
                 }
             }
             (Some("org.freedesktop.DBus.Properties"), Some("PropertiesChanged")) => {
-                log_debug!(
-                    "telephony: PropertiesChanged on {path:?} sender={sender:?} owner={:?}",
-                    owner.try_read().map(|o| o.clone()).unwrap_or(None)
-                );
                 if !sender_matches(&owner, &sender) || !path_relevant(path.as_deref()) {
                     continue;
                 }

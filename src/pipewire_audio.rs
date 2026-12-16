@@ -249,14 +249,6 @@ pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<AudioEv
         }
     };
 
-    let snap = full_snapshot(&conn).await;
-    log_debug!(
-        "pipewire: initial snapshot: {} devices, {} nodes",
-        snap.devices.len(),
-        snap.nodes.len()
-    );
-    push(&tx, snap).await;
-
     // Track the current owner of org.pipewire so we only process its signals.
     let mut owner = crate::telephony::get_name_owner(&conn, crate::PW_BUS).await;
 
@@ -313,6 +305,15 @@ pub async fn run_watcher(conn: Connection, tx: tokio::sync::mpsc::Sender<AudioEv
             return;
         }
     };
+
+    // Initial snapshot AFTER the rules are live (see telephony watcher note).
+    let snap = full_snapshot(&conn).await;
+    log_debug!(
+        "pipewire: initial snapshot: {} devices, {} nodes",
+        snap.devices.len(),
+        snap.nodes.len()
+    );
+    push(&tx, snap).await;
 
     loop {
         let item = tokio::select! {

@@ -370,7 +370,7 @@ async fn set_call_state(conn: &Connection, shared: &SimShared, path: &str, state
     let props: HashMap<String, Value<'static>> =
         HashMap::from([("State".to_string(), Value::new(state.to_string()))]);
     let opath = ObjectPath::try_from(path.to_string()).expect("valid");
-    let emitted = conn
+    let _ = conn
         .emit_signal(
             None::<&str>,
             opath,
@@ -379,7 +379,6 @@ async fn set_call_state(conn: &Connection, shared: &SimShared, path: &str, state
             &(IF_CALL, props, Vec::<String>::new()),
         )
         .await;
-    log_debug!("sim: state={state} emit on {path}: {emitted:?}");
 }
 
 async fn remove_call(conn: &Connection, shared: &SimShared, path: &str) {
