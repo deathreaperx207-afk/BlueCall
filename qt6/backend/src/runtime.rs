@@ -152,7 +152,7 @@ async fn run_loop(
     mut state: AppState,
     clock: Clock,
     event_tx: async_channel::Sender<Event>,
-    mut event_rx: async_channel::Receiver<Event>,
+    event_rx: async_channel::Receiver<Event>,
     mut command_rx: mpsc::UnboundedReceiver<UiCommand>,
     telephony: mpsc::UnboundedSender<TelephonyCommand>,
     bluetooth: mpsc::UnboundedSender<BluetoothCommand>,

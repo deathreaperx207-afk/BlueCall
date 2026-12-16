@@ -16,8 +16,6 @@ pub mod config;
 pub mod control;
 #[path = "../../../reference/gtk4-rust/src/contacts/mod.rs"]
 pub mod contacts;
-#[path = "../../../reference/gtk4-rust/src/control.rs"]
-pub mod control;
 #[path = "../../../reference/gtk4-rust/src/core/mod.rs"]
 pub mod core;
 #[path = "../../../reference/gtk4-rust/src/error.rs"]
