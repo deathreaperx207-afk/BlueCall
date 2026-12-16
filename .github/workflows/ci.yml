@@ -144,7 +144,7 @@ jobs:
           git config user.email "bluecall-ci@users.noreply.github.com"
           git checkout --orphan "dist-tmp"
           git rm -rf --cached . -q
-          git clean -fdx -q
+          git clean -fdx -q -e dist-out
           cp -r dist-out/* .
           git add -f .
           git commit -m "dist: $(date -u +%Y%m%d-%H%M%S)"

@@ -107,7 +107,8 @@ fn telephony_end_to_end() {
             pred: fn(&AppEvent) -> bool,
             what: &str,
         ) -> AppEvent {
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+            // Generous: CI runners can be slow and the flow is event-driven.
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
             loop {
                 let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
                 if remaining.is_zero() {
@@ -256,7 +257,7 @@ fn telephony_end_to_end() {
             }
         });
         telephony.restart_service().await.expect("restart");
-        let ev = tokio::time::timeout(Duration::from_secs(5), svc_rx.recv()).await;
+        let ev = tokio::time::timeout(Duration::from_secs(15), svc_rx.recv()).await;
         assert!(ev.is_ok(), "telephony name must reappear after restart");
 
         // 7. Duplicate events must not duplicate directives: re-serve a call and

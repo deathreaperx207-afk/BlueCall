@@ -287,6 +287,10 @@ pub async fn run_watcher(conn: Connection, tx: async_channel_like::Tx) {
                 }
             }
             (Some("org.freedesktop.DBus.Properties"), Some("PropertiesChanged")) => {
+                log_debug!(
+                    "telephony: PropertiesChanged on {path:?} sender={sender:?} owner={:?}",
+                    owner.try_read().map(|o| o.clone()).unwrap_or(None)
+                );
                 if !sender_matches(&owner, &sender) || !path_relevant(path.as_deref()) {
                     continue;
                 }
