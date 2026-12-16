@@ -16,6 +16,7 @@ checks = {
     "reserved suggestion viewport": "Layout.preferredHeight: 76" in keypad,
     "fixed keypad button dimensions": "width: 94" in keypad and "height: 53" in keypad,
     "keypad typography uses supported font property": "font.letterSpacing: 0.6" in keypad and "; letterSpacing:" not in keypad,
+    "QML files using module-local controls import their module": all("import BlueCall" in (root / path).read_text() for path in ("qml/CallCard.qml", "qml/ContactsPage.qml", "qml/KeypadPage.qml", "qml/RecentsPage.qml")),
     "suggestion list clips and scrolls independently": "clip: true" in keypad and "boundsBehavior: Flickable.StopAtBounds" in keypad,
     "floating capsule requires a real call and supported backend": "controller.floatingSupported && controller.callActive" in capsule,
     "expanded call surface hides on call teardown": "if (!callWindow.controller.callActive)" in card and "callWindow.visible = false" in card,
