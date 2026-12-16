@@ -215,7 +215,7 @@ jobs:
           set -e
           cat "$RUNNER_TEMP/fedora-rpm-smoke.log"
           if (( result != 0 )); then
-            details="$(tail -n 25 "$RUNNER_TEMP/fedora-rpm-smoke.log" | paste -sd ' ' -)"
+            details="$(tail -n 80 "$RUNNER_TEMP/fedora-rpm-smoke.log" | paste -sd ' ' -)"
             echo "::error title=Fedora RPM install/smoke test failed::$details"
             exit "$result"
           fi
@@ -223,6 +223,15 @@ jobs:
             echo "::error title=QML runtime errors detected::See Fedora smoke-test log above"
             exit 1
           fi
+
+      - name: Upload Fedora RPM smoke-test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bluecall-qt-fedora-smoke-log
+          path: ${{ runner.temp }}/fedora-rpm-smoke.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload Fedora RPMs
         uses: actions/upload-artifact@v4
