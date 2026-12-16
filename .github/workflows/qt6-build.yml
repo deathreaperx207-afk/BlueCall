@@ -215,7 +215,7 @@ jobs:
           set -e
           cat "$RUNNER_TEMP/fedora-rpm-smoke.log"
           if (( result != 0 )); then
-            details="$(tail -n 80 "$RUNNER_TEMP/fedora-rpm-smoke.log" | paste -sd ' ' -)"
+            details="$(tail -n 25 "$RUNNER_TEMP/fedora-rpm-smoke.log" | paste -sd ' ' -)"
             echo "::error title=Fedora RPM install/smoke test failed::$details"
             exit "$result"
           fi

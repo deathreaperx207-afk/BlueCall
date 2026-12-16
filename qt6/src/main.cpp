@@ -148,6 +148,11 @@ int main(int argc, char *argv[]) {
     QObject::connect(&controller, &AppController::actionRejected, &app,
                      [](const QString &reason) { qWarning().noquote() << "BlueCall:" << reason; });
     engine.loadFromModule(QStringLiteral("BlueCall"), QStringLiteral("Main"));
-    if (engine.rootObjects().isEmpty()) return 1;
+    const auto rootObjectCount = engine.rootObjects().size();
+    qInfo() << "BlueCall: loaded QML root object count:" << rootObjectCount;
+    if (rootObjectCount == 0) {
+        qCritical() << "BlueCall: QML engine produced no root objects";
+        return 1;
+    }
     return app.exec();
 }
