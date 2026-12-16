@@ -85,7 +85,7 @@ jobs:
       - name: System deps
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev xvfb dbus >/dev/null
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev xvfb dbus libgl1-mesa-dri libegl-mesa0 >/dev/null
       - name: cargo fmt --check
         run: cargo fmt --all --check
       - name: cargo clippy
@@ -100,9 +100,14 @@ jobs:
             exit 1
           fi
       - name: cargo test (UI smoke under Xvfb)
-        run: xvfb-run -a cargo test --all-features --lib pill_and_settings_construction --exact -- --test-threads=2
-        env:
-          BLUECALL_UI_TEST: "1"
+        run: |
+          set -o pipefail
+          if ! env BLUECALL_UI_TEST=1 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 \
+              xvfb-run -a -s "-screen 0 1280x1024x24" \
+              cargo test --all-features --lib pill_and_settings_construction --exact -- --test-threads=2 2>&1 | tee /tmp/uitest.log; then
+            tail -40 /tmp/uitest.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
 
   release:
     runs-on: ubuntu-24.04
@@ -118,10 +123,11 @@ jobs:
         run: cargo build --release
       - name: Install cargo-generate-rpm
         run: |
-          # 0.16.3 is the newest release verified to build on the pinned
-          # rustc 1.85 toolchain (0.18+ pulls in newer-MSRV deps).
+          # 0.16.1 is the newest release verified to build on the pinned
+          # rustc 1.85 toolchain (0.18+ pulls in newer-MSRV deps; 0.16.3 and
+          # 0.17.1 do not exist upstream).
           set -o pipefail
-          if ! cargo install cargo-generate-rpm --locked --version 0.16.3 2>&1 | tee /tmp/rpminstall.log; then
+          if ! cargo install cargo-generate-rpm --locked --version 0.16.1 2>&1 | tee /tmp/rpminstall.log; then
             tail -30 /tmp/rpminstall.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           fi
