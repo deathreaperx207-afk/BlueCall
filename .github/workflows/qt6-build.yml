@@ -40,6 +40,12 @@ jobs:
           setup-python: false
           cache: true
 
+      - name: Verify Qt SDK layout
+        run: |
+          echo "QT_ROOT_DIR=$QT_ROOT_DIR"
+          test -f "$QT_ROOT_DIR/lib/cmake/Qt6/Qt6Config.cmake"
+          test -d "$QT_ROOT_DIR/lib/cmake/Qt6QuickControls2"
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@1.93.0
 
@@ -49,7 +55,10 @@ jobs:
           workspaces: qt6/backend -> target
 
       - name: Configure
-        run: cmake -S qt6 -B qt6/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: >-
+          cmake -S qt6 -B qt6/build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
 
       - name: Build Qt application and Rust backend
         run: cmake --build qt6/build --parallel 2
