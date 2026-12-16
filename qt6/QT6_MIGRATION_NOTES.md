@@ -2,7 +2,7 @@
 
 ## Status
 
-**Migration is not complete.** The in-process Rust static-library bridge and Qt controller exchange typed tagged commands and serialized snapshots. The bridge starts the preserved BlueZ, HFP, PipeWire, PBAP, notification, power and portal actors and routes user call/contact commands through the original reducer. GitHub Actions run `49828308249` successfully compiled the Rust backend and Qt app, ran backend/source regression tests, and smoke-tested `--version`/`--help`; its Linux executable artifact is retained for seven days. This is build-level verification only, not hardware or desktop acceptance, and the migration must not yet be treated as a replacement for GTK BlueCall. It contains no simulated caller, device, contact, history or call state.
+**Migration is not complete.** The in-process Rust static-library bridge and Qt controller exchange typed tagged commands and serialized snapshots. The bridge starts the preserved BlueZ, HFP, PipeWire, PBAP, notification, power and portal actors and routes user call/contact commands through the original reducer. GitHub Actions run `49829610618` successfully compiled the Rust backend and Qt app, ran backend/source regression tests, and smoke-tested `--version`/`--help`; its Linux executable artifact is retained for seven days. This is build-level verification only, not hardware or desktop acceptance, and the migration must not yet be treated as a replacement for GTK BlueCall. It contains no simulated caller, device, contact, history or call state.
 
 ## Source provenance
 
@@ -34,7 +34,7 @@ The source-level regression guard can run independently:
 python3 qt6/tests/layout_regressions.py qt6
 ```
 
-Local verification in this sandbox remains blocked (the Qt SDK and Rust toolchain are not installed locally), but the GitHub runner successfully configured CMake, compiled the Rust static library and C++/QML executable, passed CTest including Cargo backend tests and source layout regressions, and ran the CLI version/help smoke tests in run `49828308249`. No RPM build, live D-Bus simulation, GTK-vs-Qt screenshot comparison, Wayland/X11 interaction/compositor behavior, PipeWire device test, Bluetooth test or phone hardware acceptance ran. Those results remain unverified.
+Local verification in this sandbox remains blocked (the Qt SDK and Rust toolchain are not installed locally), but the GitHub runner successfully configured CMake, compiled the Rust static library and C++/QML executable, passed CTest including Cargo backend tests and source layout regressions, and ran the CLI version/help smoke tests in run `49829610618`. No RPM build, live D-Bus simulation, GTK-vs-Qt screenshot comparison, Wayland/X11 interaction/compositor behavior, PipeWire device test, Bluetooth test or phone hardware acceptance ran. Those results remain unverified.
 
 ## Subsystem mapping / parity checklist
 

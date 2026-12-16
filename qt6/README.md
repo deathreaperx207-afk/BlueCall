@@ -2,7 +2,7 @@
 
 This directory is an in-progress Qt 6/QML migration. It connects the QML controller to the preserved Rust call-state and Bluetooth/HFP/PipeWire/PBAP actors through an in-process static-library bridge; it does not simulate devices, callers, contacts or call state. The GitHub Actions runner has successfully compiled the Qt application and Rust backend and passed the backend/source regression tests. It has not passed hardware or desktop acceptance: full settings parity, KDE Wayland layer-shell, and several desktop integrations remain incomplete. Keep the original GTK/Rust app at `../reference/gtk4-rust/` installed until the migration passes the acceptance suite.
 
-Latest successful build: [GitHub Actions run 49828308249](https://github.com/deathreaperx207-afk/BlueCall/actions/runs/49828308249). It produced the `bluecall-qt-linux-x86_64` artifact (available for 7 days).
+Latest successful build: [GitHub Actions run 49829610618](https://github.com/deathreaperx207-afk/BlueCall/actions/runs/49829610618). It produced the `bluecall-qt-linux-x86_64` artifact (available for 7 days).
 
 See [`QT6_MIGRATION_NOTES.md`](QT6_MIGRATION_NOTES.md) for architecture, known limitations, test status and the backend reuse map.
 
