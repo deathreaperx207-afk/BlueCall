@@ -95,8 +95,8 @@ jobs:
       - name: cargo test (D-Bus integration)
         run: |
           set -o pipefail
-          if ! cargo test --all-features --test integration -- --test-threads=2 2>&1 | tee /tmp/integ.log; then
-            tail -30 /tmp/integ.log | while IFS= read -r line; do echo "::error::$line"; done
+          if ! BLUECALL_VERBOSE=1 cargo test --all-features --test integration -- --test-threads=2 2>&1 | tee /tmp/integ.log; then
+            tail -40 /tmp/integ.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           fi
       - name: cargo test (UI smoke under Xvfb)
@@ -118,10 +118,10 @@ jobs:
         run: cargo build --release
       - name: Install cargo-generate-rpm
         run: |
-          # 0.17.1 is the newest release that builds on the pinned rustc
-          # 1.85 toolchain (0.18+ pulls in newer-MSRV deps).
+          # 0.16.3 is the newest release verified to build on the pinned
+          # rustc 1.85 toolchain (0.18+ pulls in newer-MSRV deps).
           set -o pipefail
-          if ! cargo install cargo-generate-rpm --locked --version 0.17.1 2>&1 | tee /tmp/rpminstall.log; then
+          if ! cargo install cargo-generate-rpm --locked --version 0.16.3 2>&1 | tee /tmp/rpminstall.log; then
             tail -30 /tmp/rpminstall.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           fi
