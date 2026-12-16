@@ -1,0 +1,51 @@
+[package]
+name = "bluecall"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.93"
+description = "Bluetooth phone call companion for Fedora KDE: answer, decline and place calls through your Android phone's HFP audio gateway"
+license = "MIT"
+readme = "README.md"
+keywords = ["bluetooth", "hfp", "telephony", "pipewire", "kde"]
+categories = ["desktop"]
+
+[lib]
+name = "bluecall"
+path = "src/lib.rs"
+
+[[bin]]
+name = "bluecall"
+path = "src/main.rs"
+
+[features]
+default = []
+# Development-only simulated Bluetooth telephony / PBAP services.
+# Never enabled for the packaged release build.
+sim = []
+
+[dependencies]
+async-channel = "2.5.0"
+cairo-rs = "0.22"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+gtk = { package = "gtk4", version = "0.11.5", features = ["gnome_45"] }
+gtk4-layer-shell = "0.9.0"
+ksni = { version = "0.3.9", default-features = false, features = ["tokio"] }
+pipewire = "0.10.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "sync", "time", "signal"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+x11rb = { version = "0.14.0", default-features = false }
+zbus = { version = "5.13.2", features = ["tokio", "p2p", "bus-impl"] }
+
+[dev-dependencies]
+bluecall = { path = ".", features = ["sim"] }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
+panic = "abort"

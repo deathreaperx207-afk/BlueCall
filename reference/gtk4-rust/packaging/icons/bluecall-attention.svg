@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>BlueCall - incoming call</title>
+  <rect x="3.84" y="3.84" width="56.32" height="56.32" rx="16.64" fill="#16c784"/>
+  <g transform="translate(12.16 12.16) scale(1.65333)">
+    <path transform="translate(12 12) rotate(-135) scale(0.92) translate(-12 -12)"
+          d="M2.6 13.6 C2.6 9.4 5.2 7.4 8.2 7.2 L15.8 7.2 C18.8 7.4 21.4 9.4 21.4 13.6 L21.4 15.4 C21.4 16.3 20.7 17 19.8 17 L17.4 17 C16.6 17 16 16.4 16 15.6 L16 14.4 C16 13.7 15.5 13.2 14.8 13.1 L9.2 13.1 C8.5 13.2 8 13.7 8 14.4 L8 15.6 C8 16.4 7.4 17 6.6 17 L4.2 17 C3.3 17 2.6 16.3 2.6 15.4 Z"
+          fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
