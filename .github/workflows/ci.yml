@@ -90,8 +90,12 @@ jobs:
         run: cargo fmt --all --check
       - name: cargo clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
-      - name: cargo test (unit + D-Bus integration + UI smoke under Xvfb)
-        run: xvfb-run -a cargo test --all-features -- --test-threads=2
+      - name: cargo test (unit)
+        run: cargo test --all-features --lib -- --test-threads=2
+      - name: cargo test (D-Bus integration)
+        run: cargo test --all-features --test integration -- --test-threads=2
+      - name: cargo test (UI smoke under Xvfb)
+        run: xvfb-run -a cargo test --all-features --lib pill_and_settings_construction --exact -- --test-threads=2
         env:
           BLUECALL_UI_TEST: "1"
 
@@ -107,13 +111,15 @@ jobs:
           sudo apt-get install -y --no-install-recommends libgtk-4-dev >/dev/null
       - name: Build release
         run: cargo build --release
-      - name: Build RPM
+      - name: Install cargo-generate-rpm
         run: |
           # 0.17.1 is the newest release that builds on the pinned rustc
           # 1.85 toolchain (0.18+ pulls in newer-MSRV deps).
           cargo install cargo-generate-rpm --locked --version 0.17.1
-          ~/.cargo/bin/cargo-generate-rpm
-          ls -la target/generate-rpm/
+      - name: Build RPM
+        run: ~/.cargo/bin/cargo-generate-rpm
+      - name: List RPM output
+        run: ls -la target/generate-rpm/
       - name: Commit artifacts to ci/dist
         run: |
           mkdir dist-out
