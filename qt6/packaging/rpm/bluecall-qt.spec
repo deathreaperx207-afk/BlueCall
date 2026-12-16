@@ -34,8 +34,7 @@ tests; retain the GTK BlueCall package until the migration is validated.
 %autosetup -n bluecall-qt-%{version}
 
 %build
-cmake -S qt6 -B build -DCMAKE_BUILD_TYPE=Release \\
-  -DCMAKE_INSTALL_PREFIX=%{_prefix} -DCMAKE_INSTALL_SYSCONFDIR=%{_sysconfdir}
+cmake -S qt6 -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=%{_prefix} -DCMAKE_INSTALL_SYSCONFDIR=%{_sysconfdir}
 cmake --build build --parallel %{?_smp_build_ncpus}
 
 %install
@@ -50,5 +49,5 @@ DESTDIR=%{buildroot} cmake --install build
 %{_datadir}/metainfo/bluecall-qt.metainfo.xml
 
 %changelog
-* Tue Dec 16 2026 BlueCall Migration Contributors - 0.1.0-1
+* Wed Dec 16 2026 BlueCall Migration Contributors - 0.1.0-1
 - Add Qt Quick migration preview with an in-process reused Rust backend.
