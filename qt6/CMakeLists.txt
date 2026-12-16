@@ -6,7 +6,7 @@ set(CMAKE_AUTOMOC ON)
 find_package(Qt6 6.4 REQUIRED COMPONENTS Quick QuickControls2 DBus)
 qt_standard_project_setup(REQUIRES 6.4)
 qt_add_executable(bluecall-qt src/main.cpp)
-qt_add_qml_module(bluecall-qt URI BlueCall VERSION 1.0 QML_FILES
+qt_add_qml_module(bluecall-qt URI BlueCall VERSION 1.0 RESOURCE_PREFIX /qt/qml QML_FILES
     qml/Main.qml qml/CallCapsule.qml qml/CallCard.qml qml/Keypad.qml)
 target_link_libraries(bluecall-qt PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::DBus)
 include(GNUInstallDirs)

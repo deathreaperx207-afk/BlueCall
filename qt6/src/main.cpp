@@ -10,7 +10,7 @@ int main(int argc, char *argv[]) {
     QGuiApplication::setOrganizationDomain(QStringLiteral("io.github.bluecall"));
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     QQmlApplicationEngine engine;
-    const QUrl url(QStringLiteral("qrc:/qt/qml/BlueCall/Main.qml"));
+    const QUrl url(QStringLiteral("qrc:/qt/qml/BlueCall/qml/Main.qml"));
     bool smoke = false;
     for (int i = 1; i < argc; ++i)
         smoke = smoke || QByteArray(argv[i]) == QByteArrayLiteral("--smoke");
