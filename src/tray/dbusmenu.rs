@@ -111,14 +111,19 @@ pub fn build_layout(data: &MenuData) -> (i32, HashMap<String, OwnedValue>, Vec<O
     let entries = build_menu(data);
     let children: Vec<OwnedValue> = entries
         .iter()
-        .map(|e| match e {
-            MenuEntry::Item { id, .. } => node_variant(*id, e),
-            MenuEntry::Separator { id } => node_variant(*id, e),
-        })
+        .map(|e| node_variant(entry_id(e), e))
         .collect();
     let mut root_props = HashMap::new();
     root_props.insert("children-display".to_string(), owned("submenu".to_string()));
     (0, root_props, children)
+}
+
+/// Pure: id of a menu entry.
+pub fn entry_id(entry: &MenuEntry) -> i32 {
+    match entry {
+        MenuEntry::Item { id, .. } => *id,
+        MenuEntry::Separator { id } => *id,
+    }
 }
 
 fn node_variant(id: i32, e: &MenuEntry) -> OwnedValue {

@@ -47,6 +47,8 @@ pub struct Channels {
 
 pub struct Orchestrator {
     conn: Connection,
+    /// BlueZ lives on the *system* bus; everything else on the session bus.
+    bluez_conn: Option<Connection>,
     config: Config,
     sink: Sink,
     book: CallBook,
@@ -67,6 +69,7 @@ pub struct Orchestrator {
 impl Orchestrator {
     pub async fn new(
         conn: Connection,
+        bluez_conn: Option<Connection>,
         config: Config,
         sink: Sink,
         tray: Option<Arc<TrayShared>>,
@@ -74,6 +77,7 @@ impl Orchestrator {
         let (internal_tx, internal_rx) = tokio::sync::mpsc::unbounded_channel();
         let orch = Orchestrator {
             conn,
+            bluez_conn,
             config,
             sink,
             book: CallBook::new(),
@@ -174,7 +178,9 @@ impl Orchestrator {
 
     async fn bootstrap(&mut self) {
         self.telephony_available = crate::telephony::probe(&self.conn).await.available;
-        self.bluez_snap = crate::bluez::snapshot_now(&self.conn).await;
+        if let Some(sys) = &self.bluez_conn {
+            self.bluez_snap = crate::bluez::snapshot_now(sys).await;
+        }
         self.audio_snap = Some(Arc::new(crate::pipewire_audio::full_snapshot(&self.conn).await));
         self.sync_uplink();
         self.refresh_status().await;
@@ -446,7 +452,9 @@ impl Orchestrator {
                 self.bluez_snap = Default::default();
             }
             _ => {
-                self.bluez_snap = crate::bluez::snapshot_now(&self.conn).await;
+                if let Some(sys) = &self.bluez_conn {
+                    self.bluez_snap = crate::bluez::snapshot_now(sys).await;
+                }
             }
         }
         self.sync_uplink();
@@ -638,6 +646,14 @@ pub async fn start_core(
     cmd_rx: Option<tokio::sync::mpsc::UnboundedReceiver<Command>>,
 ) -> Result<(), String> {
     let conn = Connection::session().await.map_err(|e| e.to_string())?;
+    // BlueZ lives on the system bus; its absence must not kill the app.
+    let bluez_conn = match Connection::system().await {
+        Ok(c) => Some(c),
+        Err(e) => {
+            log_warn!("system bus unreachable ({e}); Bluetooth status will be limited");
+            None
+        }
+    };
 
     let (menu_tx, menu_rx) = tokio::sync::mpsc::unbounded_channel();
     let (tel_tx, tel_rx) = tokio::sync::mpsc::channel::<TelephonyEvent>(128);
@@ -650,10 +666,16 @@ pub async fn start_core(
     // Tray (also serves the dbusmenu).
     let tray = crate::tray::run(conn.clone(), menu_tx).await;
 
-    let (orch, internal_rx) = Orchestrator::new(conn.clone(), config, sink, Some(tray)).await;
+    let (orch, internal_rx) =
+        Orchestrator::new(conn.clone(), bluez_conn.clone(), config, sink, Some(tray)).await;
 
     tokio::spawn(crate::telephony::run_watcher(conn.clone(), tel_tx));
-    tokio::spawn(crate::bluez::run_watcher(conn.clone(), blz_tx));
+    if let Some(sys) = bluez_conn {
+        tokio::spawn(crate::bluez::run_watcher(sys, blz_tx));
+    } else {
+        // No system bus: emit a Down so the status logic settles.
+        let _ = blz_tx.send(BluezEvent::Down).await;
+    }
     tokio::spawn(crate::pipewire_audio::run_watcher(conn.clone(), aud_tx));
     tokio::spawn(crate::notify::run_watcher(conn.clone(), ntf_tx));
 

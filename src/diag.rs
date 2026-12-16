@@ -91,16 +91,43 @@ pub async fn run_checks() -> Vec<Check> {
 
     let Some(conn) = conn else { return checks };
 
-    // 3. BlueZ
-    let bluez_present = crate::telephony::get_name_owner(&conn, crate::BLUEZ_BUS).await.is_some();
+    // System bus + BlueZ (org.bluez lives on the SYSTEM bus).
+    let sys_conn = match Connection::system().await {
+        Ok(c) => {
+            checks.push(Check {
+                name: "D-Bus system bus",
+                ok: true,
+                detail: "connected".into(),
+                fix: None,
+            });
+            Some(c)
+        }
+        Err(e) => {
+            checks.push(Check {
+                name: "D-Bus system bus",
+                ok: false,
+                detail: format!("unreachable: {e}"),
+                fix: Some("run inside your desktop session (XDG_RUNTIME_DIR set)".into()),
+            });
+            None
+        }
+    };
+
+    let bluez_present = match &sys_conn {
+        Some(sys) => crate::telephony::get_name_owner(sys, crate::BLUEZ_BUS).await.is_some(),
+        None => false,
+    };
     checks.push(Check {
         name: "BlueZ (org.bluez)",
         ok: bluez_present,
-        detail: if bluez_present { "running".into() } else { "org.bluez not on the session/system bus".into() },
-        fix: if bluez_present { None } else { Some("sudo dnf install bluez && systemctl enable --now bluetooth".into()) },
+        detail: if bluez_present { "running".into() } else { "org.bluez not on the system bus".into() },
+        fix: if bluez_present { None } else { Some("sudo dnf install bluez && sudo systemctl enable --now bluetooth".into()) },
     });
 
-    let bluez_snap = crate::bluez::snapshot_now(&conn).await;
+    let bluez_snap = match &sys_conn {
+        Some(sys) => crate::bluez::snapshot_now(sys).await,
+        None => Default::default(),
+    };
     checks.push(Check {
         name: "Bluetooth adapter",
         ok: bluez_snap.adapter_present,
@@ -190,7 +217,8 @@ pub async fn run_checks() -> Vec<Check> {
     });
 
     // 7. Wayland layer-shell (best effort)
-    if cfg!(feature = "gui") {
+    #[cfg(feature = "gui")]
+    {
         match crate::gui::layershell::probe() {
             Ok(_) => checks.push(Check {
                 name: "KWin layer-shell overlay",

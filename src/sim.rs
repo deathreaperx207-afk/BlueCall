@@ -8,7 +8,6 @@
 //! D-Bus session without any hardware. **Never run against your real session
 //! bus** — the binary guards against this; tests use a private bus.
 
-use crate::events::TelephonyEvent;
 use crate::telephony::{IF_AG, IF_CALL, IF_MANAGER, ManagedObjects};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

@@ -326,19 +326,16 @@ impl PillPresenter {
 
         // Close stale incoming notification for a call that left the
         // incoming phase or disappeared entirely.
-        match &self.shown {
-            Shown::Incoming(path) => {
-                let still_incoming = focus
-                    .as_ref()
-                    .map(|c| c.path == *path && matches!(c.phase, CallPhase::Incoming | CallPhase::Waiting))
-                    .unwrap_or(false);
-                if !still_incoming {
-                    effects.push(SideEffect::CloseIncomingNotification {
-                        call_path: path.clone(),
-                    });
-                }
+        if let Shown::Incoming(path) = &self.shown {
+            let still_incoming = focus
+                .as_ref()
+                .map(|c| c.path == *path && matches!(c.phase, CallPhase::Incoming | CallPhase::Waiting))
+                .unwrap_or(false);
+            if !still_incoming {
+                effects.push(SideEffect::CloseIncomingNotification {
+                    call_path: path.clone(),
+                });
             }
-            _ => {}
         }
 
         let directive = match &focus {
